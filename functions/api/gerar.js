@@ -1,0 +1,142 @@
+export async function onRequestPost(context) {
+  const { request, env } = context;
+
+  try {
+    const { prompt, mode } = await request.json();
+
+    if (!prompt || prompt.trim().length < 2) {
+      return new Response(JSON.stringify({ error: "Digite um comando válido." }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
+    const isImage = /imagem|foto|desenh|logo|ilustra|arte|wallpaper|banner|ícone|icone|retrato|pintura/i.test(prompt);
+
+    if (isImage) {
+      let enhancedPrompt = prompt;
+      if (env.GEMINI_API_KEY) {
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${env.GEMINI_API_KEY}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{
+                  parts: [{
+                    text: `Traduza e melhore este pedido de imagem para um prompt detalhado em inglês para geração de arte digital (responda APENAS o prompt em inglês, sem aspas): "${prompt}"`
+                  }]
+                }]
+              })
+            }
+          );
+          const data = await res.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) enhancedPrompt = text.trim();
+        } catch (e) {}
+      }
+
+      const seed = Math.floor(Math.random() * 999999);
+      const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=1024&height=768&seed=${seed}&nologo=true`;
+
+      return new Response(JSON.stringify({
+        type: "image",
+        provider: "Pollinations AI + Núcleo Vision",
+        imageUrl,
+        promptUsed: enhancedPrompt
+      }), {
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
+    const systemPrompt = `Você é o motor criativo da plataforma Núcleo IA.
+Crie um ${mode === "pro" ? "jogo ou aplicativo web completo, polido, com efeitos visuais, sons sintetizados (Web Audio API) e excelente jogabilidade" : "jogo ou aplicativo web funcional, divertido e responsivo"} em UM ÚNICO ARQUIVO HTML completo (com CSS e JavaScript embutidos).
+Regras obrigatórias:
+- Responda EXCLUSIVAMENTE com o código HTML puro, começando com <!DOCTYPE html> e terminando com </html>.
+- NÃO coloque blocos markdown (\`\`\`html), explicações antes ou depois.
+- Tudo deve funcionar offline dentro de um iframe sem depender de imagens externas quebradas (use Canvas, SVG ou CSS).
+- Interface em Português do Brasil, visual moderno e controles intuitivos (teclado e toque/mouse).`;
+
+    if (env.GEMINI_API_KEY) {
+      const geminiModel = mode === "pro" ? "gemini-2.5-pro" : "gemini-2.5-flash";
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${env.GEMINI_API_KEY}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ parts: [{ text: `Crie agora: ${prompt}` }] }],
+              generationConfig: { temperature: 0.7 }
+            })
+          }
+        );
+
+        if (res.ok) {
+          const data = await res.json();
+          let code = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          code = code.replace(/^```html\s*/i, "").replace(/```\s*$/i, "").trim();
+          if (code.includes("<html")) {
+            return new Response(JSON.stringify({
+              type: "code",
+              provider: `Google ${geminiModel}`,
+              code
+            }), {
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+        }
+      } catch (err) {}
+    }
+
+    if (env.GROQ_API_KEY) {
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${env.GROQ_API_KEY}`
+          },
+          body: JSON.stringify({
+            model: "llama-3.3-70b-versatile",
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: `Crie agora: ${prompt}` }
+            ],
+            temperature: 0.7
+          })
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          let code = data?.choices?.[0]?.message?.content || "";
+          code = code.replace(/^```html\s*/i, "").replace(/```\s*$/i, "").trim();
+          if (code.includes("<html")) {
+            return new Response(JSON.stringify({
+              type: "code",
+              provider: "Groq Llama 3.3 70B",
+              code
+            }), {
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+        }
+      } catch (err) {}
+    }
+
+    return new Response(JSON.stringify({
+      error: "Todas as IAs gratuitas atingiram o limite momentâneo. Tente novamente em alguns segundos."
+    }), {
+      status: 503,
+      headers: { "Content-Type": "application/json" }
+    });
+
+  } catch (error) {
+    return new Response(JSON.stringify({ error: "Erro interno ao processar pedido." }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" }
+    });
+  }
+}
