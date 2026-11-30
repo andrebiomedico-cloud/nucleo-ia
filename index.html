@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" translate="no">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -638,7 +638,7 @@
           🎤 Falar Comando
         </button>
 
-        <button id="btnCriar" class="create-btn" type="button">
+        <button id="btnCriar" class="create-btn" type="button" onclick="gerarCriacao()">
           Criar Agora
         </button>
 
@@ -730,7 +730,7 @@
     </section>
   </main>
 
-  <script>
+  <script translate="no">
     let modoAtual = "free";
     let creditosRestantes = 5;
     let maximizadoNoSite = false;
@@ -797,7 +797,6 @@
       `;
     }
 
-    /* Substitui o registro anterior para manter sempre apenas o ultimo comando */
     function salvarUnicoUltimoComando(comando, motor) {
       const agora = new Date();
       const hora = agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -923,3 +922,257 @@
       }
 
       grid.classList.add("visible");
+      if (slotTexto) {
+        slotTexto.textContent = `Grupo de ${ativos.length} jogadores • Você: ${perfilAtual.nome}`;
+      }
+
+      grid.innerHTML = ativos.map(j => `
+        <div class="player-card" style="--p-color: ${j.cor}; background: ${j.fundo}55;">
+          <div class="player-card-head">
+            <span>${j.nome} ${j.slot === meuSlot ? "(Você)" : "• Online"}</span>
+            <span class="player-theme-tag">${j.personagem}</span>
+          </div>
+          <div class="player-stage-info">
+            <span>${j.cenarioCor} • <strong>Fase ${j.fase}</strong></span>
+            <span class="stage-stepper">
+              <button class="mini-step-btn" type="button" onclick="ajustarFaseJogador(${j.slot}, -1)">-</button>
+              <button class="mini-step-btn" type="button" onclick="ajustarFaseJogador(${j.slot}, 1)">+</button>
+            </span>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function ajustarFaseJogador(slot, delta) {
+      estadoJogadores = estadoJogadores.map(j => {
+        if (j.slot === slot) {
+          j.conectado = true;
+          j.fase = Math.max(1, j.fase + delta);
+        }
+        return j;
+      });
+      renderizarJogadores();
+      if (canalSinc) {
+        canalSinc.postMessage({ tipo: "ATUALIZAR_JOGADORES", estadoJogadores });
+      }
+      notificarIframeJogadores();
+    }
+
+    function notificarIframeJogadores() {
+      const frame = document.getElementById("frameJogo");
+      const ativos = obterJogadoresAtivos();
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage({
+          tipo: "NUCLEO_MULTIPLAYER_4P",
+          meuSlot,
+          jogadoresAtivos: ativos
+        }, "*");
+      }
+    }
+
+    function iniciarCanalSinc(codigo) {
+      if (canalSinc) {
+        canalSinc.close();
+      }
+      canalSinc = new BroadcastChannel("nucleo_ia_sala_" + codigo);
+      canalSinc.onmessage = (ev) => {
+        if (ev.data?.tipo === "ATUALIZAR_JOGADORES") {
+          estadoJogadores = ev.data.estadoJogadores;
+          renderizarJogadores();
+          notificarIframeJogadores();
+        }
+      };
+    }
+
+    function ativarSalaComCodigo(codigo, slotEscolhido = null) {
+      salaAtiva = true;
+      codigoSalaAtual = codigo || gerarCodigoSala();
+
+      if (slotEscolhido) {
+        meuSlot = Math.min(4, Math.max(1, Number(slotEscolhido)));
+      } else {
+        const vagaLivre = estadoJogadores.find(j => j.slot > 1 && !j.conectado);
+        meuSlot = vagaLivre ? vagaLivre.slot : 1;
+      }
+
+      estadoJogadores = estadoJogadores.map(j => ({
+        ...j,
+        conectado: j.slot === 1 || j.slot === meuSlot ? true : j.conectado
+      }));
+
+      const barra = document.getElementById("barraMultiplayer");
+      const codEl = document.getElementById("codigoSala");
+      const linkEl = document.getElementById("linkConvite");
+      const btnMulti = document.getElementById("btnMultijogador");
+
+      if (barra) barra.classList.add("active");
+      if (codEl) codEl.textContent = codigoSalaAtual;
+      if (linkEl) linkEl.value = montarUrlConvite(codigoSalaAtual);
+      if (btnMulti) btnMulti.classList.add("active-mode");
+
+      iniciarCanalSinc(codigoSalaAtual);
+      renderizarJogadores();
+      if (canalSinc) {
+        canalSinc.postMessage({ tipo: "ATUALIZAR_JOGADORES", estadoJogadores });
+      }
+    }
+
+    function alternarSalaMultiplayer() {
+      const barra = document.getElementById("barraMultiplayer");
+      const btnMulti = document.getElementById("btnMultijogador");
+
+      if (!salaAtiva) {
+        ativarSalaComCodigo(codigoSalaAtual || gerarCodigoSala(), 1);
+      } else {
+        salaAtiva = false;
+        estadoJogadores = PERFIS_JOGADORES.map((p, idx) => ({ ...p, conectado: idx === 0, fase: 1 }));
+        if (barra) barra.classList.remove("active");
+        if (btnMulti) btnMulti.classList.remove("active-mode");
+        renderizarJogadores();
+      }
+    }
+
+    async function copiarLinkConvite() {
+      const linkEl = document.getElementById("linkConvite");
+      if (!linkEl || !linkEl.value) return;
+
+      try {
+        await navigator.clipboard.writeText(linkEl.value);
+        alert("Link de convite copiado! Envie para até 3 amigos entrarem na sala.");
+      } catch {
+        linkEl.select();
+        document.execCommand("copy");
+        alert("Link de convite copiado!");
+      }
+    }
+
+    function alternarMaximizarSite() {
+      const container = document.getElementById("containerPalco");
+      const botao = document.getElementById("btnMaximizar");
+      if (!container) return;
+
+      maximizadoNoSite = !maximizadoNoSite;
+      container.classList.toggle("maximized", maximizadoNoSite);
+      document.body.style.overflow = maximizadoNoSite ? "hidden" : "";
+
+      if (botao) {
+        botao.textContent = maximizadoNoSite ? "⤡ Restaurar" : "⤢ Maximizar";
+        botao.classList.toggle("active-mode", maximizadoNoSite);
+      }
+    }
+
+    async function alternarTelaCheia() {
+      const alvo = document.getElementById("palcoJogo") || document.getElementById("frameJogo");
+      const botao = document.getElementById("btnTelaCheia");
+      if (!alvo) return;
+
+      try {
+        if (!document.fullscreenElement) {
+          await alvo.requestFullscreen();
+          if (botao) botao.textContent = "✕ Sair da Tela Cheia";
+        } else {
+          await document.exitFullscreen();
+          if (botao) botao.textContent = "⛶ Tela Cheia";
+        }
+      } catch (erro) {
+        console.warn("Tela cheia não suportada ou bloqueada:", erro);
+      }
+    }
+
+    document.addEventListener("fullscreenchange", () => {
+      const botao = document.getElementById("btnTelaCheia");
+      if (!botao) return;
+      botao.textContent = document.fullscreenElement ? "✕ Sair da Tela Cheia" : "⛶ Tela Cheia";
+    });
+
+    async function gerarCriacao() {
+      const campo = document.getElementById("campoPrompt");
+      const btnCriar = document.getElementById("btnCriar");
+      const loader = document.getElementById("loaderPalco");
+      const placeholder = document.getElementById("placeholderPalco");
+      const frame = document.getElementById("frameJogo");
+      const img = document.getElementById("imagemGerada");
+      const motor = document.getElementById("motorAtivo");
+
+      const promptBase = campo.value.trim();
+      if (promptBase.length < 2) {
+        alert("Digite ou fale um comando para criar seu jogo ou imagem.");
+        return;
+      }
+
+      if (modoAtual === "free" && creditosRestantes <= 0) {
+        alert("Seus 5 créditos gratuitos de hoje acabaram. Ative o Modo Pro (Demo) no topo para continuar testando!");
+        return;
+      }
+
+      limparUltimoComando();
+
+      const ativos = obterJogadoresAtivos();
+      const regraJogadores = ativos.length > 1
+        ? ` Modo grupo ativo com exatamente ${ativos.length} jogadores (${ativos.map(j => `${j.nome} com ${j.personagem} e ${j.cenarioCor}`).join("; ")}). Mostre o painel de fases apenas para esses ${ativos.length} jogadores ativos.`
+        : " Inicie em modo individual (1 jogador), sem exibir cartões ou placar de múltiplos jogadores enquanto não houver outros jogadores na partida.";
+
+      const regraBotaoJogar =
+        " Dentro do jogo, mostre primeiro uma tela inicial com o botão 'Jogar' bem visível para que o jogador inicie a partida quando clicar nele.";
+
+      const promptFinal = promptBase + regraJogadores + regraBotaoJogar + " Inclua função Voltar Jogada (Z ou Ctrl+Z).";
+
+      btnCriar.disabled = true;
+      loader.style.display = "flex";
+      motor.textContent = "Processando...";
+
+      try {
+        const resposta = await fetch("/api/gerar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: promptFinal, mode: modoAtual })
+        });
+
+        const dados = await resposta.json();
+
+        if (!resposta.ok || dados.error) {
+          throw new Error(dados.error || "Falha ao gerar conteúdo.");
+        }
+
+        placeholder.style.display = "none";
+
+        if (dados.type === "image") {
+          frame.style.display = "none";
+          img.src = dados.imageUrl;
+          img.style.display = "block";
+        } else {
+          img.style.display = "none";
+          frame.onload = () => notificarIframeJogadores();
+          frame.srcdoc = dados.code;
+          frame.style.display = "block";
+        }
+
+        const nomeMotor = dados.provider || "Multi-IA Ativa";
+        motor.textContent = nomeMotor;
+        salvarUnicoUltimoComando(promptBase, nomeMotor);
+
+        if (modoAtual === "free" && creditosRestantes > 0) {
+          creditosRestantes--;
+          document.getElementById("creditosTexto").textContent = `${creditosRestantes}/5`;
+        }
+      } catch (erro) {
+        motor.textContent = "Erro na geração";
+        alert("Aviso: " + erro.message);
+      } finally {
+        btnCriar.disabled = false;
+        loader.style.display = "none";
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      renderizarUltimoComando();
+
+      const params = new URLSearchParams(window.location.search);
+      const salaParam = params.get("sala");
+      if (salaParam) {
+        ativarSalaComCodigo(salaParam.toUpperCase());
+      }
+    });
+  </script>
+</body>
+</html>
