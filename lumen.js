@@ -22,6 +22,7 @@
     ultimoMouseY: null,
     rafCaminhada: null,
     timerPasso: null,
+    timerBocaFala: null,
     recognition: null,
     ultimaFraseAcionada: "",
     contextoConversa: [],
@@ -67,6 +68,82 @@
       return "Boa noite";
     }
     return "Boa madrugada";
+  }
+
+  function aplicarAberturaBoca(abertura0a1, modoFeliz = false) {
+    const root = document.getElementById("lumen-root");
+    if (!root) return;
+    const boca = root.querySelector(".eva-sorriso");
+    if (!boca) return;
+
+    const a = Math.max(0, Math.min(1, abertura0a1));
+    if (a <= 0.08) {
+      boca.style.height = "3px";
+      boca.style.width = modoFeliz ? "14px" : "10px";
+      boca.style.borderRadius = "999px";
+      boca.style.background = "transparent";
+      boca.style.borderTop = "none";
+      boca.style.borderLeft = "none";
+      boca.style.borderRight = "none";
+      boca.style.borderBottom = "2px solid rgba(103, 232, 249, 0.9)";
+      boca.style.transform = "scaleY(1)";
+      return;
+    }
+
+    const alturaPx = Math.round(4 + a * 7.5);
+    const larguraPx = Math.round((modoFeliz ? 13 : 10) + a * 5);
+    boca.style.width = `${larguraPx}px`;
+    boca.style.height = `${alturaPx}px`;
+    boca.style.border = "2px solid #67e8f9";
+    boca.style.background = a > 0.45 ? "rgba(34, 211, 238, 0.36)" : "rgba(34, 211, 238, 0.16)";
+    boca.style.borderRadius = a > 0.6 ? "7px 7px 11px 11px" : "999px";
+    boca.style.opacity = "1";
+    boca.style.transform = `scaleY(${(0.85 + a * 0.35).toFixed(2)})`;
+  }
+
+  function iniciarModulacaoBoca(textoRef = "") {
+    pararModulacaoBoca();
+    const root = document.getElementById("lumen-root");
+    if (!root) return;
+    root.classList.add("falando");
+
+    let passo = 0;
+    const padraoSilabas = [0.2, 0.92, 0.35, 0.85, 0.15, 1.0, 0.45, 0.72, 0.1, 0.88, 0.3];
+    const enfaseExtra = /\!/i.test(textoRef) ? 0.1 : 0;
+
+    const pulsar = () => {
+      if (!state.falando) {
+        pararModulacaoBoca();
+        return;
+      }
+      const base = padraoSilabas[passo % padraoSilabas.length];
+      const variacao = (Math.random() - 0.5) * 0.25;
+      const abertura = Math.max(0.08, Math.min(1, base + variacao + enfaseExtra));
+      aplicarAberturaBoca(abertura, state.sentimento === "feliz");
+      passo += 1;
+    };
+
+    pulsar();
+    state.timerBocaFala = setInterval(pulsar, 135);
+  }
+
+  function pararModulacaoBoca() {
+    clearInterval(state.timerBocaFala);
+    state.timerBocaFala = null;
+    const root = document.getElementById("lumen-root");
+    if (root) {
+      root.classList.remove("falando");
+      const boca = root.querySelector(".eva-sorriso");
+      if (boca) {
+        boca.style.width = "";
+        boca.style.height = "";
+        boca.style.border = "";
+        boca.style.background = "";
+        boca.style.borderRadius = "";
+        boca.style.opacity = "";
+        boca.style.transform = "";
+      }
+    }
   }
 
   function ativarExpressaoOlhosFelizes(duracaoMs = 3400) {
@@ -433,10 +510,12 @@
   function encerrarCaminhadaEMinimizar() {
     state.caminhandoNaTela = false;
     state.despertouNaSessao = false;
+    state.falando = false;
     state.evasaoX = 0;
     state.evasaoY = 0;
     cancelAnimationFrame(state.rafCaminhada);
     clearInterval(state.timerPasso);
+    pararModulacaoBoca();
 
     const root = document.getElementById("lumen-root");
     if (root) {
@@ -574,7 +653,7 @@
         border-bottom: 2px solid rgba(103, 232, 249, 0.85);
         border-radius: 0 0 10px 10px;
         opacity: 0.75;
-        transition: all 0.18s ease;
+        transition: width 0.08s ease, height 0.08s ease, border-radius 0.08s ease, background 0.08s ease, transform 0.08s ease;
       }
 
       #lumen-root[data-sentimento="feliz"] .eva-olho {
@@ -676,15 +755,6 @@
         width: 8px;
       }
 
-      #lumen-root.falando .eva-sorriso {
-        width: 12px;
-        height: 7px;
-        border: 2px solid #67e8f9;
-        border-radius: 50%;
-        opacity: 1;
-        animation: lumenBocaArticulada 0.19s infinite alternate;
-      }
-
       #lumen-root.falando .eva-olho {
         transform: scale(1.12);
       }
@@ -707,11 +777,6 @@
       #lumen-root.dando-tchau .eva-braco.esq {
         transform-origin: top center;
         transform: rotate(16deg);
-      }
-
-      @keyframes lumenBocaArticulada {
-        from { transform: scaleY(0.55) scaleX(0.9); }
-        to { transform: scaleY(1.25) scaleX(1.15); }
       }
 
       @keyframes lumenGestoEsq {
@@ -1160,7 +1225,6 @@
   }
 
   function falar(texto, langPrefix = "pt") {
-    const root = document.getElementById("lumen-root");
     const sentimento = detectarSentimentoTexto(texto);
     if (sentimento === "feliz") {
       ativarExpressaoOlhosFelizes(3400);
@@ -1177,11 +1241,18 @@
     }
 
     if (!("speechSynthesis" in window)) {
-      if (state.despertouNaSessao) iniciarCaminhadaConversa(8000);
+      state.falando = true;
+      iniciarModulacaoBoca(texto);
+      setTimeout(() => {
+        state.falando = false;
+        pararModulacaoBoca();
+        if (state.despertouNaSessao) iniciarCaminhadaConversa(8000);
+      }, 2200);
       return;
     }
 
     window.speechSynthesis.cancel();
+    pararModulacaoBoca();
 
     const blocos = quebrarEmFrasesNaturais(texto);
     if (!blocos.length) return;
@@ -1206,7 +1277,7 @@
 
     state.falando = true;
     clearTimeout(state.timerAutoMinimizar);
-    if (root) root.classList.add("falando");
+    iniciarModulacaoBoca(texto);
 
     blocos.forEach((trecho, idx) => {
       const utter = new SpeechSynthesisUtterance(trecho);
@@ -1217,13 +1288,19 @@
 
       utter.onstart = () => {
         state.falando = true;
-        if (root) root.classList.add("falando");
+        iniciarModulacaoBoca(trecho);
+      };
+
+      utter.onboundary = () => {
+        if (!state.falando) return;
+        const aberturaSilaba = 0.25 + Math.random() * 0.75;
+        aplicarAberturaBoca(aberturaSilaba, state.sentimento === "feliz");
       };
 
       const finalizarSeUltimo = () => {
         if (idx === blocos.length - 1) {
           state.falando = false;
-          if (root) root.classList.remove("falando");
+          pararModulacaoBoca();
           if (state.despertouNaSessao) iniciarCaminhadaConversa(9000);
         }
       };
