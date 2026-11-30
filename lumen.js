@@ -28,6 +28,7 @@
     timerFimConversa: null,
     timerAutoMinimizar: null,
     timerTchau: null,
+    timerOlhosFelizes: null,
     vozesDisponiveis: [],
     etapaOnboarding: "convite",
     rascunhoPerfil: { nome: "", sexo: "masculino", anoNascimento: 1988 },
@@ -68,38 +69,15 @@
     return "Boa madrugada";
   }
 
-  function ocultarBaloesAposConfiguracao() {
-    if (!state.perfil.configurado) return;
-
-    const balao = document.getElementById("lumen-balao-convite");
-    const card = document.getElementById("lumen-card");
-    if (balao) {
-      balao.classList.remove("visivel");
-      balao.style.display = "none";
-    }
-    if (card && state.etapaOnboarding !== "sexo" && state.etapaOnboarding !== "idade") {
-      card.classList.remove("visivel");
-      card.style.display = "none";
-    }
-
-    // Remove/oculta possiveis baloes flutuantes externos que nao sejam o robo
-    document.querySelectorAll("div, aside, section").forEach((el) => {
-      if (el.id === "lumen-root" || el.id === "lumen-eva-mini" || el.closest("#lumen-root")) {
-        return;
-      }
-      const txt = (el.innerText || "").toLowerCase();
-      const temFraseAntiga =
-        txt.includes("estou acordado") ||
-        txt.includes("ouvir-te") ||
-        txt.includes("não se envolva") ||
-        txt.includes("nao se envolva");
-      const estilo = window.getComputedStyle(el);
-      const flutuante = estilo.position === "fixed" || estilo.position === "absolute";
-
-      if (flutuante && temFraseAntiga && el.offsetWidth < 520 && el.offsetHeight < 420) {
-        el.style.display = "none";
-      }
-    });
+  function ativarExpressaoOlhosFelizes(duracaoMs = 3400) {
+    const root = document.getElementById("lumen-root");
+    definirSentimento("feliz");
+    if (!root) return;
+    root.classList.add("alegre-falando");
+    clearTimeout(state.timerOlhosFelizes);
+    state.timerOlhosFelizes = setTimeout(() => {
+      root.classList.remove("alegre-falando");
+    }, duracaoMs);
   }
 
   function salvarPerfilCompleto(dados) {
@@ -121,7 +99,6 @@
     state.despertouNaSessao = false;
     definirSentimento("calmo");
     renderizarEtapaOuCard();
-    ocultarBaloesAposConfiguracao();
   }
 
   function adiarConviteTemporariamente() {
@@ -133,15 +110,13 @@
     state.despertouNaSessao = false;
     definirSentimento("calmo");
     renderizarEtapaOuCard();
-    ocultarBaloesAposConfiguracao();
   }
 
   function despertarRoboPorClique() {
     state.despertouNaSessao = true;
     state.minimizado = true;
-    definirSentimento("feliz");
+    ativarExpressaoOlhosFelizes(3800);
     renderizarEtapaOuCard();
-    ocultarBaloesAposConfiguracao();
     tocarSomSalto();
     acenarTchau(1700);
     iniciarEscutaContinua(false);
@@ -296,7 +271,7 @@
   function detectarSentimentoTexto(texto) {
     const t = (texto || "").toLowerCase();
     if (state.naoSeEnvolva) return "discreto";
-    if (/\b(parabéns|parabens|ótimo|otimo|legal|incrível|incrivel|feliz|alegria|boa|sucesso|adorei|tchau|até logo|ate logo|bom dia|boa tarde|boa noite|boa madrugada)\b/.test(t)) {
+    if (/\b(parabéns|parabens|ótimo|otimo|legal|incrível|incrivel|feliz|alegria|boa|sucesso|adorei|tchau|até logo|ate logo|bom dia|boa tarde|boa noite|boa madrugada|pode contar comigo|em que posso ajudar)\b/.test(t)) {
       return "feliz";
     }
     if (/\b(difícil|dificil|problema|erro|triste|preocup|cansaço|cansaco|falha|duro|pesado)\b/.test(t)) {
@@ -316,12 +291,15 @@
     const root = document.getElementById("lumen-root");
     if (!root) return;
     root.dataset.sentimento = state.sentimento;
+    if (state.sentimento !== "feliz") {
+      root.classList.remove("alegre-falando");
+    }
   }
 
   function acenarTchau(duracaoMs = 1700) {
     const root = document.getElementById("lumen-root");
     if (!root) return;
-    definirSentimento("feliz");
+    ativarExpressaoOlhosFelizes(duracaoMs + 600);
     root.classList.add("dando-tchau");
     clearTimeout(state.timerTchau);
     state.timerTchau = setTimeout(() => {
@@ -463,6 +441,7 @@
     const root = document.getElementById("lumen-root");
     if (root) {
       root.classList.remove("caminhando");
+      root.classList.remove("alegre-falando");
       root.style.transform = "translate3d(0px, 0px, 0)";
     }
     state.posX = 0;
@@ -472,7 +451,6 @@
       state.minimizado = true;
       definirSentimento("calmo");
       renderizarEtapaOuCard();
-      ocultarBaloesAposConfiguracao();
     }
   }
 
@@ -532,7 +510,7 @@
       }
 
       #lumen-eva-mini.visivel {
-        display: flex;
+        display: flex !important;
       }
 
       #lumen-eva-mini.discreto {
@@ -600,9 +578,11 @@
       }
 
       #lumen-root[data-sentimento="feliz"] .eva-olho {
-        height: 6px;
-        border-radius: 12px 12px 2px 2px;
+        height: 8px;
+        width: 12px;
+        border-radius: 14px 14px 5px 5px;
         background: #38bdf8;
+        box-shadow: 0 0 12px #38bdf8, 0 0 22px rgba(56, 189, 248, 0.9);
       }
 
       #lumen-root[data-sentimento="feliz"] .eva-sorriso {
@@ -611,6 +591,26 @@
         border-bottom: 2.4px solid #67e8f9;
         border-radius: 0 0 14px 14px;
         opacity: 1;
+      }
+
+      #lumen-root[data-sentimento="feliz"].falando .eva-olho,
+      #lumen-root[data-sentimento="feliz"].alegre-falando .eva-olho {
+        animation: lumenOlhosFelizesFalando 0.42s ease-in-out infinite alternate;
+      }
+
+      @keyframes lumenOlhosFelizesFalando {
+        0% {
+          transform: translateY(0px) scaleX(1) scaleY(0.95);
+          box-shadow: 0 0 10px #38bdf8, 0 0 18px rgba(56, 189, 248, 0.75);
+        }
+        50% {
+          transform: translateY(-2px) scaleX(1.14) scaleY(1.18);
+          box-shadow: 0 0 15px #67e8f9, 0 0 26px rgba(103, 232, 249, 0.95);
+        }
+        100% {
+          transform: translateY(-1px) scaleX(1.06) scaleY(1.05);
+          box-shadow: 0 0 13px #38bdf8, 0 0 22px rgba(56, 189, 248, 0.85);
+        }
       }
 
       #lumen-root[data-sentimento="curioso"] .eva-olho.esq {
@@ -1032,7 +1032,6 @@
       state.etapaOnboarding = "concluido";
       state.minimizado = true;
       renderizarEtapaOuCard();
-      ocultarBaloesAposConfiguracao();
     });
 
     let adiado = false;
@@ -1051,7 +1050,6 @@
     }
 
     renderizarEtapaOuCard();
-    ocultarBaloesAposConfiguracao();
   }
 
   function renderizarEtapaOuCard() {
@@ -1063,22 +1061,12 @@
 
     if (!balao || !miniEva || !card || !stepBox) return;
 
-    if (state.perfil.configurado && state.etapaOnboarding !== "sexo" && state.etapaOnboarding !== "idade") {
-      balao.classList.remove("visivel");
-      balao.style.display = "none";
-      card.classList.remove("visivel");
-      card.style.display = "none";
-      miniEva.classList.add("visivel");
-      stepBox.innerHTML = "";
-      atualizarBadgePerfil();
-      return;
-    }
-
     if (state.etapaOnboarding === "convite") {
       balao.classList.add("visivel");
       balao.style.display = "flex";
       miniEva.classList.remove("visivel");
       card.classList.remove("visivel");
+      card.style.display = "none";
       return;
     }
 
@@ -1174,7 +1162,11 @@
   function falar(texto, langPrefix = "pt") {
     const root = document.getElementById("lumen-root");
     const sentimento = detectarSentimentoTexto(texto);
-    definirSentimento(sentimento);
+    if (sentimento === "feliz") {
+      ativarExpressaoOlhosFelizes(3400);
+    } else {
+      definirSentimento(sentimento);
+    }
 
     if (/\b(tchau|até logo|ate logo|flw|falou)\b/i.test(texto)) {
       acenarTchau(1800);
@@ -1315,7 +1307,7 @@
     }
 
     if (chamouLumen) {
-      definirSentimento("feliz");
+      ativarExpressaoOlhosFelizes(3200);
     }
 
     if (lower.includes("mapa") || lower.includes("rota para") || lower.includes("como chegar")) {
@@ -1346,7 +1338,7 @@
       const btnCriar = document.getElementById("btnCriar");
       if (campo && btnCriar) {
         campo.value = limpa.replace(/l[úu]men[,\s]*/gi, "");
-        definirSentimento("feliz");
+        ativarExpressaoOlhosFelizes(3200);
         falar("Enviando comando para o Núcleo IA.");
         btnCriar.click();
         return;
@@ -1486,10 +1478,14 @@ Mensagem: ${mensagemUsuario}`;
 
     state.despertouNaSessao = true;
     iniciarEscutaContinua(false);
-    definirSentimento("feliz");
+    ativarExpressaoOlhosFelizes(3400);
     const saudacao = obterSaudacaoPorHora();
     falar(`${saudacao}, ${state.perfil.nome}! Em que posso ajudar, pode contar comigo.`);
   }
 
-  window.addEventListener("DOMContentLoaded", injetarEstilosEInterface);
+  if (document.readyState === "loading") {
+    window.addEventListener("DOMContentLoaded", injetarEstilosEInterface);
+  } else {
+    injetarEstilosEInterface();
+  }
 })();
