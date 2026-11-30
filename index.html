@@ -985,6 +985,8 @@
     }
 
     function ativarSalaComCodigo(codigo, slotEscolhido = null) {
+      if (!navigator.onLine) return;
+
       salaAtiva = true;
       codigoSalaAtual = codigo || gerarCodigoSala();
 
@@ -1018,6 +1020,11 @@
     }
 
     function alternarSalaMultiplayer() {
+      if (!navigator.onLine) {
+        alert("No modo offline o multijogador não funciona. Jogue no modo individual.");
+        return;
+      }
+
       const barra = document.getElementById("barraMultiplayer");
       const btnMulti = document.getElementById("btnMultijogador");
 
@@ -1085,7 +1092,47 @@
       botao.textContent = document.fullscreenElement ? "✕ Sair da Tela Cheia" : "⛶ Tela Cheia";
     });
 
+    function atualizarStatusConexao() {
+      const online = navigator.onLine;
+      const btnMulti = document.getElementById("btnMultijogador");
+      const btnCriar = document.getElementById("btnCriar");
+      const motor = document.getElementById("motorAtivo");
+      const barra = document.getElementById("barraMultiplayer");
+
+      if (!online) {
+        salaAtiva = false;
+        estadoJogadores = PERFIS_JOGADORES.map((p, idx) => ({ ...p, conectado: idx === 0, fase: 1 }));
+        if (barra) barra.classList.remove("active");
+        if (btnMulti) {
+          btnMulti.style.display = "none";
+          btnMulti.classList.remove("active-mode");
+        }
+        if (btnCriar) {
+          btnCriar.disabled = true;
+          btnCriar.textContent = "Sem Internet (Modo Offline Solo)";
+        }
+        if (motor) motor.textContent = "Modo Offline (Solo)";
+      } else {
+        if (btnMulti) btnMulti.style.display = "inline-block";
+        if (btnCriar) {
+          btnCriar.disabled = false;
+          btnCriar.textContent = "Criar Agora";
+        }
+        if (motor && motor.textContent === "Modo Offline (Solo)") {
+          motor.textContent = "Multi-IA em Standby";
+        }
+      }
+    }
+
+    window.addEventListener("online", atualizarStatusConexao);
+    window.addEventListener("offline", atualizarStatusConexao);
+
     async function gerarCriacao() {
+      if (!navigator.onLine) {
+        alert("Você está sem internet. O último jogo salvo continua disponível no palco em modo offline solo.");
+        return;
+      }
+
       const campo = document.getElementById("campoPrompt");
       const btnCriar = document.getElementById("btnCriar");
       const loader = document.getElementById("loaderPalco");
@@ -1145,6 +1192,13 @@
           frame.onload = () => notificarIframeJogadores();
           frame.srcdoc = dados.code;
           frame.style.display = "block";
+
+          try {
+            localStorage.setItem("nucleo_ia_ultimo_jogo", dados.code);
+            localStorage.setItem("nucleo_ia_ultimo_prompt", promptBase);
+          } catch (e) {
+            console.warn("Não foi possível salvar o jogo offline:", e);
+          }
         }
 
         const nomeMotor = dados.provider || "Multi-IA Ativa";
@@ -1161,11 +1215,31 @@
       } finally {
         btnCriar.disabled = false;
         loader.style.display = "none";
+        atualizarStatusConexao();
       }
     }
 
     window.addEventListener("DOMContentLoaded", () => {
       renderizarUltimoComando();
+      atualizarStatusConexao();
+
+      if (!navigator.onLine) {
+        const jogoSalvo = localStorage.getItem("nucleo_ia_ultimo_jogo");
+        const promptSalvo = localStorage.getItem("nucleo_ia_ultimo_prompt");
+        if (jogoSalvo) {
+          const placeholder = document.getElementById("placeholderPalco");
+          const frame = document.getElementById("frameJogo");
+          if (placeholder) placeholder.style.display = "none";
+          if (frame) {
+            frame.srcdoc = jogoSalvo;
+            frame.style.display = "block";
+          }
+          if (promptSalvo) {
+            salvarUnicoUltimoComando(promptSalvo, "Salvo Offline");
+          }
+        }
+        return;
+      }
 
       const params = new URLSearchParams(window.location.search);
       const salaParam = params.get("sala");
