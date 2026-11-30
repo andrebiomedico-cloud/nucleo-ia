@@ -8,12 +8,25 @@
     escutaAtiva: false,
     naoSeEnvolva: false,
     falando: false,
+    minimizado: false,
+    caminhandoNaTela: false,
+    posX: 0,
+    posY: 0,
+    velX: 1.35,
+    velY: 0.95,
+    evasaoX: 0,
+    evasaoY: 0,
+    ultimoMouseX: null,
+    ultimoMouseY: null,
+    rafCaminhada: null,
+    timerPasso: null,
     recognition: null,
     contextoConversa: [],
     timerFimConversa: null,
+    timerAutoMinimizar: null,
     vozesDisponiveis: [],
     etapaOnboarding: "convite", // "convite" | "sexo" | "idade" | "concluido"
-    rascunhoPerfil: { nome: "", sexo: "masculino", anoNascimento: 1995 },
+    rascunhoPerfil: { nome: "", sexo: "masculino", anoNascimento: 1988 },
     perfil: carregarPerfil()
   };
 
@@ -32,7 +45,7 @@
     return {
       nome: "Operador",
       sexo: "masculino",
-      anoNascimento: 1995,
+      anoNascimento: 1988,
       configurado: false
     };
   }
@@ -41,7 +54,7 @@
     state.perfil = {
       nome: (dados.nome || "Operador").trim() || "Operador",
       sexo: dados.sexo === "feminino" ? "feminino" : "masculino",
-      anoNascimento: Number(dados.anoNascimento) || 1995,
+      anoNascimento: Number(dados.anoNascimento) || 1988,
       configurado: true
     };
     try {
@@ -51,6 +64,7 @@
       console.warn("Lumen: erro ao salvar perfil", e);
     }
     state.etapaOnboarding = "concluido";
+    state.minimizado = true;
     renderizarEtapaOuCard();
   }
 
@@ -59,12 +73,13 @@
       localStorage.setItem(STORAGE_KEY_ADIADO, "1");
     } catch (_) {}
     state.etapaOnboarding = "concluido";
+    state.minimizado = true;
     renderizarEtapaOuCard();
   }
 
   function calcularIdadeAtual() {
     const anoAtual = new Date().getFullYear();
-    const ano = Number(state.perfil.anoNascimento) || 2000;
+    const ano = Number(state.perfil.anoNascimento) || 1988;
     return Math.max(3, Math.min(110, anoAtual - ano));
   }
 
@@ -122,8 +137,8 @@
     const doIdioma = vozes.filter((v) => v.lang.toLowerCase().startsWith(langPrefix.toLowerCase()));
     const pool = doIdioma.length ? doIdioma : vozes;
 
-    const pistasFemininas = ["female", "mulher", "maria", "francisca", "luciana", "vitoria", "vitoria", "thalita", "camila", "google portugues"];
-    const pistasMasculinas = ["male", "homem", "daniel", "antonio", "antonio", "ricardo", "felipe", "fabio", "fabio"];
+    const pistasFemininas = ["female", "mulher", "maria", "francisca", "luciana", "vitoria", "vitória", "thalita", "camila", "google português"];
+    const pistasMasculinas = ["male", "homem", "daniel", "antonio", "antônio", "ricardo", "felipe", "fabio", "fábio"];
     const pistas = generoAlvo === "female" ? pistasFemininas : pistasMasculinas;
 
     return pool.find((v) => pistas.some((p) => v.name.toLowerCase().includes(p))) || pool[0] || null;
@@ -137,15 +152,165 @@
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "sine";
-      osc.frequency.setValueAtTime(340, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.18);
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+      osc.frequency.setValueAtTime(360, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(920, ctx.currentTime + 0.16);
+      gain.gain.setValueAtTime(0.07, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();
-      osc.stop(ctx.currentTime + 0.23);
+      osc.stop(ctx.currentTime + 0.21);
     } catch (_) {}
+  }
+
+  /* ========================================================================
+     CAMINHADA LIVRE PELO SITE + DESVIO DO MOVIMENTO DO MOUSE
+     ======================================================================== */
+  document.addEventListener("mousemove", (ev) => {
+    const mx = ev.clientX;
+    const my = ev.clientY;
+
+    if (state.ultimoMouseX !== null && state.ultimoMouseY !== null) {
+      const dx = mx - state.ultimoMouseX;
+      const dy = my - state.ultimoMouseY;
+
+      // Se o mouse esta se movendo, joga a evasao para o lado oposto
+      if (Math.hypot(dx, dy) > 1.5) {
+        state.evasaoX = Math.max(-7.5, Math.min(7.5, state.evasaoX - dx * 0.22));
+        state.evasaoY = Math.max(-7.5, Math.min(7.5, state.evasaoY - dy * 0.22));
+      }
+    }
+
+    state.ultimoMouseX = mx;
+    state.ultimoMouseY = my;
+
+    // Afastamento extra se o cursor se aproximar do Lumen enquanto visivel
+    const root = document.getElementById("lumen-root");
+    if (!root || state.etapaOnboarding !== "concluido") return;
+
+    const r = root.getBoundingClientRect();
+    const centroX = r.left + r.width / 2;
+    const centroY = r.top + r.height / 2;
+    const distX = centroX - mx;
+    const distY = centroY - my;
+    const dist = Math.hypot(distX, distY);
+
+    if (dist < 185 && dist > 1) {
+      if (!state.caminhandoNaTela && state.perfil.configurado) {
+        iniciarCaminhadaConversa(10000);
+      }
+      const forca = ((185 - dist) / 185) * 4.2;
+      state.evasaoX += (distX / dist) * forca;
+      state.evasaoY += (distY / dist) * forca;
+    }
+  });
+
+  function aplicarPosicaoCaminhada() {
+    const root = document.getElementById("lumen-root");
+    if (!root) return;
+    root.style.transform = `translate3d(${Math.round(state.posX)}px, ${Math.round(state.posY)}px, 0)`;
+  }
+
+  function iniciarCaminhadaConversa(duracaoMs = 14000) {
+    const root = document.getElementById("lumen-root");
+    if (!root) return;
+
+    if (!state.caminhandoNaTela) {
+      const alvoX = -(Math.max(120, window.innerWidth * 0.35));
+      const alvoY = -(Math.max(90, window.innerHeight * 0.28));
+      state.posX = alvoX;
+      state.posY = alvoY;
+      state.velX = (Math.random() > 0.5 ? 1 : -1) * 1.35;
+      state.velY = (Math.random() > 0.5 ? 1 : -1) * 0.9;
+      state.evasaoX = 0;
+      state.evasaoY = 0;
+      state.caminhandoNaTela = true;
+      root.classList.add("caminhando");
+      aplicarPosicaoCaminhada();
+    }
+
+    const passoAnimacao = () => {
+      if (!state.caminhandoNaTela) return;
+      const r = root.getBoundingClientRect();
+      const largura = r.width || 325;
+      const altura = r.height || 180;
+
+      const minX = -(window.innerWidth - largura - 24);
+      const maxX = 0;
+      const minY = -(window.innerHeight - altura - 24);
+      const maxY = 0;
+
+      const vxTotal = state.velX + state.evasaoX;
+      const vyTotal = state.velY + state.evasaoY;
+
+      state.posX += vxTotal;
+      state.posY += vyTotal;
+
+      // Decaimento suave da impulsao de evasao
+      state.evasaoX *= 0.88;
+      state.evasaoY *= 0.88;
+
+      if (state.posX <= minX) {
+        state.posX = minX;
+        state.velX = Math.abs(state.velX);
+        state.evasaoX = Math.abs(state.evasaoX) * 0.5;
+      } else if (state.posX >= maxX) {
+        state.posX = maxX;
+        state.velX = -Math.abs(state.velX);
+        state.evasaoX = -Math.abs(state.evasaoX) * 0.5;
+      }
+
+      if (state.posY <= minY) {
+        state.posY = minY;
+        state.velY = Math.abs(state.velY);
+        state.evasaoY = Math.abs(state.evasaoY) * 0.5;
+      } else if (state.posY >= maxY) {
+        state.posY = maxY;
+        state.velY = -Math.abs(state.velY);
+        state.evasaoY = -Math.abs(state.evasaoY) * 0.5;
+      }
+
+      aplicarPosicaoCaminhada();
+      state.rafCaminhada = requestAnimationFrame(passoAnimacao);
+    };
+
+    cancelAnimationFrame(state.rafCaminhada);
+    state.rafCaminhada = requestAnimationFrame(passoAnimacao);
+
+    clearInterval(state.timerPasso);
+    state.timerPasso = setInterval(() => {
+      if (!state.caminhandoNaTela) return;
+      state.velX = (Math.random() > 0.5 ? 1 : -1) * (1.05 + Math.random() * 0.55);
+      state.velY = (Math.random() > 0.5 ? 1 : -1) * (0.7 + Math.random() * 0.45);
+    }, 2600);
+
+    clearTimeout(state.timerAutoMinimizar);
+    state.timerAutoMinimizar = setTimeout(() => {
+      if (!state.falando) {
+        encerrarCaminhadaEMinimizar();
+      }
+    }, duracaoMs);
+  }
+
+  function encerrarCaminhadaEMinimizar() {
+    state.caminhandoNaTela = false;
+    state.evasaoX = 0;
+    state.evasaoY = 0;
+    cancelAnimationFrame(state.rafCaminhada);
+    clearInterval(state.timerPasso);
+
+    const root = document.getElementById("lumen-root");
+    if (root) {
+      root.classList.remove("caminhando");
+      root.style.transform = "translate3d(0px, 0px, 0)";
+    }
+    state.posX = 0;
+    state.posY = 0;
+
+    if (state.perfil.configurado && state.etapaOnboarding === "concluido") {
+      state.minimizado = true;
+      renderizarEtapaOuCard();
+    }
   }
 
   function injetarEstilosEInterface() {
@@ -155,14 +320,147 @@
     style.textContent = `
       #lumen-root {
         position: fixed;
-        right: 18px;
-        bottom: 18px;
+        right: 20px;
+        bottom: 20px;
         z-index: 99999;
         font-family: 'Segoe UI', system-ui, sans-serif;
         display: flex;
         flex-direction: column;
         align-items: flex-end;
         gap: 10px;
+        will-change: transform;
+      }
+
+      #lumen-root.caminhando #lumen-card {
+        box-shadow: 0 22px 55px rgba(0, 0, 0, 0.85), 0 0 32px rgba(56, 189, 248, 0.45);
+        border-color: rgba(56, 189, 248, 0.8);
+      }
+
+      #lumen-eva-mini {
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        cursor: pointer;
+        user-select: none;
+        animation: evaFlutuar 3.2s ease-in-out infinite;
+        transition: transform 0.25s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.25s ease;
+        filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.65));
+      }
+
+      #lumen-eva-mini:hover {
+        transform: translateY(-4px) scale(1.06);
+      }
+
+      #lumen-eva-mini.visivel {
+        display: flex;
+      }
+
+      #lumen-eva-mini.discreto {
+        opacity: 0.62;
+        transform: scale(0.92);
+      }
+
+      .eva-cabeca {
+        width: 58px;
+        height: 44px;
+        background: linear-gradient(165deg, #ffffff 0%, #e2e8f0 68%, #cbd5e1 100%);
+        border-radius: 29px 29px 22px 22px;
+        border: 1px solid rgba(255, 255, 255, 0.9);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: inset 0 -4px 8px rgba(148, 163, 184, 0.35);
+      }
+
+      .eva-visor {
+        width: 44px;
+        height: 24px;
+        background: #070d18;
+        border-radius: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        border: 1px solid rgba(56, 189, 248, 0.35);
+      }
+
+      .eva-olho {
+        width: 10px;
+        height: 6px;
+        border-radius: 999px;
+        background: #38bdf8;
+        box-shadow: 0 0 10px #38bdf8, 0 0 18px rgba(56, 189, 248, 0.7);
+        transition: all 0.2s ease;
+      }
+
+      #lumen-eva-mini.ouvindo .eva-olho {
+        height: 8px;
+        background: #22d3ee;
+        box-shadow: 0 0 12px #22d3ee;
+      }
+
+      #lumen-eva-mini.falando .eva-olho,
+      #lumen-card.lumen-falando .eva-olho {
+        height: 9px;
+        border-radius: 50%;
+        background: #7dd3fc;
+        animation: evaOlhoPulsar 0.28s infinite alternate;
+      }
+
+      #lumen-eva-mini.discreto .eva-olho {
+        height: 2px;
+        width: 9px;
+        background: #94a3b8;
+        box-shadow: none;
+      }
+
+      @keyframes evaOlhoPulsar {
+        from { transform: scale(0.9); }
+        to { transform: scale(1.22); }
+      }
+
+      .eva-corpo-linha {
+        display: flex;
+        align-items: flex-start;
+        gap: 4px;
+        margin-top: 3px;
+      }
+
+      .eva-braco {
+        width: 7px;
+        height: 26px;
+        margin-top: 4px;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #f8fafc, #cbd5e1);
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+      }
+
+      .eva-braco.esq { transform: rotate(12deg); }
+      .eva-braco.dir { transform: rotate(-12deg); }
+
+      .eva-tronco {
+        width: 38px;
+        height: 44px;
+        background: linear-gradient(165deg, #ffffff 0%, #e2e8f0 70%, #cbd5e1 100%);
+        border-radius: 14px 14px 26px 26px;
+        border: 1px solid rgba(255, 255, 255, 0.85);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: inset 0 -5px 10px rgba(148, 163, 184, 0.35);
+      }
+
+      .eva-anel {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid rgba(56, 189, 248, 0.55);
+        background: rgba(14, 165, 233, 0.12);
+      }
+
+      @keyframes evaFlutuar {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-6px); }
       }
 
       #lumen-balao-convite {
@@ -177,7 +475,6 @@
         display: none;
         flex-direction: column;
         gap: 10px;
-        animation: lumenFlutuar 3s ease-in-out infinite;
       }
 
       #lumen-balao-convite.visivel {
@@ -215,7 +512,7 @@
         display: none;
         flex-direction: column;
         transform-origin: bottom right;
-        transition: transform 0.35s cubic-bezier(0.22, 1.35, 0.36, 1), box-shadow 0.35s ease, opacity 0.25s ease;
+        transition: box-shadow 0.35s ease, opacity 0.25s ease, border-color 0.25s ease;
       }
 
       #lumen-card.visivel {
@@ -223,21 +520,19 @@
       }
 
       #lumen-card.lumen-saltando {
-        transform: translate(-18px, -18px) scale(1.07);
         box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 38px rgba(56, 189, 248, 0.65);
         border-color: #38bdf8;
       }
 
       #lumen-card.lumen-discreto {
         opacity: 0.72;
-        transform: scale(0.94);
       }
 
       .lumen-topo {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: 8px;
         margin-bottom: 10px;
       }
 
@@ -247,46 +542,27 @@
         gap: 10px;
       }
 
-      .lumen-avatar {
-        width: 42px;
-        height: 42px;
+      .lumen-mini-eva-badge {
+        width: 38px;
+        height: 38px;
         border-radius: 50%;
-        background: radial-gradient(circle at 35% 30%, #38bdf8, #0284c7 65%, #082f49);
+        background: linear-gradient(160deg, #ffffff, #cbd5e1);
         border: 2px solid #7dd3fc;
         display: flex;
         align-items: center;
         justify-content: center;
-        box-shadow: 0 0 16px rgba(56, 189, 248, 0.55);
-        animation: lumenFlutuar 2.8s ease-in-out infinite;
+        box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
       }
 
-      .lumen-visor {
-        width: 26px;
+      .lumen-mini-eva-badge .eva-visor {
+        width: 28px;
         height: 15px;
-        background: #06101d;
-        border-radius: 8px;
-        display: flex;
-        align-items: center;
-        justify-content: space-around;
-        padding: 0 4px;
+        gap: 6px;
       }
 
-      .lumen-olho {
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        background: #38bdf8;
-        box-shadow: 0 0 6px #38bdf8;
-        transition: transform 0.15s;
-      }
-
-      #lumen-card.lumen-falando .lumen-olho {
-        transform: scaleY(1.4);
-      }
-
-      @keyframes lumenFlutuar {
-        0%, 100% { transform: translateY(0px); }
-        50% { transform: translateY(-4px); }
+      .lumen-mini-eva-badge .eva-olho {
+        width: 6px;
+        height: 4px;
       }
 
       .lumen-titulo strong {
@@ -300,6 +576,11 @@
         color: #7dd3fc;
       }
 
+      .lumen-topo-btns {
+        display: flex;
+        gap: 5px;
+      }
+
       .lumen-icon-btn {
         background: rgba(255, 255, 255, 0.08);
         border: 1px solid rgba(255, 255, 255, 0.15);
@@ -308,6 +589,11 @@
         padding: 5px 8px;
         font-size: 11px;
         cursor: pointer;
+      }
+
+      .lumen-icon-btn:hover {
+        border-color: #38bdf8;
+        color: #fff;
       }
 
       .lumen-fala-box {
@@ -395,13 +681,29 @@
         </div>
       </div>
 
+      <div id="lumen-eva-mini" title="LÚMEN (estilo EVA) — Clique para chamar ou diga 'Lúmen'">
+        <div class="eva-cabeca">
+          <div class="eva-visor">
+            <span class="eva-olho"></span>
+            <span class="eva-olho"></span>
+          </div>
+        </div>
+        <div class="eva-corpo-linha">
+          <span class="eva-braco esq"></span>
+          <div class="eva-tronco">
+            <span class="eva-anel"></span>
+          </div>
+          <span class="eva-braco dir"></span>
+        </div>
+      </div>
+
       <div id="lumen-card">
         <div class="lumen-topo">
           <div class="lumen-identidade">
-            <div class="lumen-avatar">
-              <div class="lumen-visor">
-                <span class="lumen-olho"></span>
-                <span class="lumen-olho"></span>
+            <div class="lumen-mini-eva-badge">
+              <div class="eva-visor">
+                <span class="eva-olho"></span>
+                <span class="eva-olho"></span>
               </div>
             </div>
             <div class="lumen-titulo">
@@ -409,20 +711,25 @@
               <span id="lumen-status-texto">Pronto</span>
             </div>
           </div>
-          <button id="lumen-btn-perfil" class="lumen-icon-btn" type="button" title="Reconfigurar perfil">
-            ⚙ Perfil
-          </button>
+          <div class="lumen-topo-btns">
+            <button id="lumen-btn-perfil" class="lumen-icon-btn" type="button" title="Reconfigurar perfil">
+              ⚙ Perfil
+            </button>
+            <button id="lumen-btn-minimizar" class="lumen-icon-btn" type="button" title="Minimizar para robô EVA">
+              —
+            </button>
+          </div>
         </div>
 
         <div id="lumen-fala" class="lumen-fala-box">
-          Ola! Eu sou o LUMEN. Chame "Lumen" ou use os botoes abaixo.
+          Olá! Eu sou o LÚMEN. Chame "Lúmen" ou use os botões abaixo.
         </div>
 
         <div id="lumen-step-container"></div>
 
         <div id="lumen-controles-principais" class="lumen-acoes">
           <button id="lumen-btn-escuta" class="lumen-btn" type="button">🎙 Ativar Escuta</button>
-          <button id="lumen-btn-silencio" class="lumen-btn" type="button">🤫 Nao se envolva</button>
+          <button id="lumen-btn-silencio" class="lumen-btn" type="button">🤫 Não se envolva</button>
         </div>
       </div>
     `;
@@ -431,12 +738,24 @@
 
     document.getElementById("lumen-btn-sim-config").addEventListener("click", () => {
       state.etapaOnboarding = "sexo";
+      state.minimizado = false;
       renderizarEtapaOuCard();
     });
 
     document.getElementById("lumen-btn-depois-config").addEventListener("click", adiarConviteTemporariamente);
 
+    document.getElementById("lumen-eva-mini").addEventListener("click", () => {
+      saltarNaTela();
+      iniciarCaminhadaConversa(14000);
+      falar(`Oi, ${state.perfil.nome}! Estou aqui com você.`);
+    });
+
+    document.getElementById("lumen-btn-minimizar").addEventListener("click", () => {
+      encerrarCaminhadaEMinimizar();
+    });
+
     document.getElementById("lumen-btn-perfil").addEventListener("click", () => {
+      state.minimizado = false;
       state.etapaOnboarding = state.etapaOnboarding === "sexo" || state.etapaOnboarding === "idade" ? "concluido" : "sexo";
       renderizarEtapaOuCard();
     });
@@ -453,8 +772,10 @@
 
     if (!state.perfil.configurado && !adiado) {
       state.etapaOnboarding = "convite";
+      state.minimizado = false;
     } else {
       state.etapaOnboarding = "concluido";
+      state.minimizado = true;
     }
 
     renderizarEtapaOuCard();
@@ -462,24 +783,34 @@
 
   function renderizarEtapaOuCard() {
     const balao = document.getElementById("lumen-balao-convite");
+    const miniEva = document.getElementById("lumen-eva-mini");
     const card = document.getElementById("lumen-card");
     const stepBox = document.getElementById("lumen-step-container");
     const falaBox = document.getElementById("lumen-fala");
 
-    if (!balao || !card || !stepBox) return;
+    if (!balao || !miniEva || !card || !stepBox) return;
 
     if (state.etapaOnboarding === "convite") {
       balao.classList.add("visivel");
+      miniEva.classList.remove("visivel");
       card.classList.remove("visivel");
       return;
     }
 
     balao.classList.remove("visivel");
-    card.classList.add("visivel");
     atualizarBadgePerfil();
 
+    if (state.minimizado && state.etapaOnboarding === "concluido") {
+      miniEva.classList.add("visivel");
+      card.classList.remove("visivel");
+      return;
+    }
+
+    miniEva.classList.remove("visivel");
+    card.classList.add("visivel");
+
     if (state.etapaOnboarding === "sexo") {
-      if (falaBox) falaBox.textContent = "Passo 1 de 2: Qual e o sexo do operador para eu ajustar a voz e o tratamento?";
+      if (falaBox) falaBox.textContent = "Passo 1 de 2: Qual é o sexo do operador para eu ajustar a voz e o tratamento?";
       stepBox.innerHTML = `
         <div class="lumen-step-box">
           <input id="lumen-draft-nome" type="text" placeholder="Seu nome (opcional)" value="${state.perfil.nome === "Operador" ? "" : state.perfil.nome}" />
@@ -487,7 +818,7 @@
             <option value="masculino" ${state.perfil.sexo === "masculino" ? "selected" : ""}>Masculino</option>
             <option value="feminino" ${state.perfil.sexo === "feminino" ? "selected" : ""}>Feminino</option>
           </select>
-          <button id="lumen-avancar-idade" class="lumen-btn ativo" type="button">Proximo: Idade →</button>
+          <button id="lumen-avancar-idade" class="lumen-btn ativo" type="button">Próximo: Idade →</button>
         </div>
       `;
       document.getElementById("lumen-avancar-idade").addEventListener("click", () => {
@@ -503,11 +834,11 @@
 
     if (state.etapaOnboarding === "idade") {
       const idadeAtualSugerida = calcularIdadeAtual();
-      if (falaBox) falaBox.textContent = "Passo 2 de 2: Qual e a sua idade (ou ano de nascimento)? Salvarei neste navegador para acompanhar sua fase.";
+      if (falaBox) falaBox.textContent = "Passo 2 de 2: Qual é a sua idade? Salvarei neste navegador e depois vou me minimizar como EVA em escuta.";
       stepBox.innerHTML = `
         <div class="lumen-step-box">
           <input id="lumen-draft-idade" type="number" min="3" max="110" placeholder="Idade atual (ex: 38 ou 10)" value="${idadeAtualSugerida}" />
-          <button id="lumen-concluir-perfil" class="lumen-btn ativo" type="button">Salvar no Navegador</button>
+          <button id="lumen-concluir-perfil" class="lumen-btn ativo" type="button">Salvar e Minimizar</button>
         </div>
       `;
       document.getElementById("lumen-concluir-perfil").addEventListener("click", () => {
@@ -519,7 +850,7 @@
           anoNascimento
         });
         saltarNaTela();
-        falar(`Pronto, ${state.perfil.nome}! Perfil salvo neste navegador para ${calcularIdadeAtual()} anos.`);
+        falar(`Pronto, ${state.perfil.nome}! Perfil salvo para ${calcularIdadeAtual()} anos. Estou em escuta contínua.`);
       });
       return;
     }
@@ -529,27 +860,46 @@
 
   function atualizarBadgePerfil() {
     const statusEl = document.getElementById("lumen-status-texto");
-    if (!statusEl) return;
+    const miniEva = document.getElementById("lumen-eva-mini");
     const idade = calcularIdadeAtual();
     const modo = state.naoSeEnvolva ? "Discreto" : state.escutaAtiva ? "Ouvindo" : "Pronto";
-    statusEl.textContent = `${modo} • ${state.perfil.nome} (${idade}a)`;
+
+    if (statusEl) {
+      statusEl.textContent = `${modo} • ${state.perfil.nome} (${idade}a)`;
+    }
+    if (miniEva) {
+      miniEva.classList.toggle("ouvindo", state.escutaAtiva && !state.naoSeEnvolva);
+      miniEva.classList.toggle("discreto", state.naoSeEnvolva);
+      miniEva.title = `LÚMEN (${modo}) — ${state.perfil.nome}, ${idade} anos. Clique para chamar.`;
+    }
   }
 
   function saltarNaTela() {
+    state.minimizado = false;
+    renderizarEtapaOuCard();
     const card = document.getElementById("lumen-card");
-    if (!card || !card.classList.contains("visivel")) return;
+    if (!card) return;
     tocarSomSalto();
     card.classList.remove("lumen-discreto");
     card.classList.add("lumen-saltando");
     setTimeout(() => card.classList.remove("lumen-saltando"), 1400);
+    iniciarCaminhadaConversa(14000);
   }
 
   function falar(texto, langPrefix = "pt") {
     const falaBox = document.getElementById("lumen-fala");
     const card = document.getElementById("lumen-card");
+    const miniEva = document.getElementById("lumen-eva-mini");
     if (falaBox) falaBox.textContent = texto;
 
-    if (!("speechSynthesis" in window)) return;
+    if (!state.caminhandoNaTela && state.perfil.configurado && state.etapaOnboarding === "concluido") {
+      iniciarCaminhadaConversa(12000);
+    }
+
+    if (!("speechSynthesis" in window)) {
+      iniciarCaminhadaConversa(8000);
+      return;
+    }
     window.speechSynthesis.cancel();
 
     const cfg = obterConfigVozEPostura();
@@ -563,12 +913,16 @@
 
     utter.onstart = () => {
       state.falando = true;
+      clearTimeout(state.timerAutoMinimizar);
       if (card) card.classList.add("lumen-falando");
+      if (miniEva) miniEva.classList.add("falando");
     };
 
     utter.onend = utter.onerror = () => {
       state.falando = false;
       if (card) card.classList.remove("lumen-falando");
+      if (miniEva) miniEva.classList.remove("falando");
+      iniciarCaminhadaConversa(9000);
     };
 
     window.speechSynthesis.speak(utter);
@@ -581,12 +935,14 @@
     if (card) card.classList.toggle("lumen-discreto", ativar);
     if (btn) {
       btn.classList.toggle("alerta", ativar);
-      btn.textContent = ativar ? "👂 Pode falar agora" : "🤫 Nao se envolva";
+      btn.textContent = ativar ? "👂 Pode falar agora" : "🤫 Não se envolva";
     }
     atualizarBadgePerfil();
 
     if (ativar) {
-      falar("Entendido. Nao vou me envolver na conversa e trarei sugestoes quando encerrarem.");
+      falar("Entendido. Não vou me envolver na conversa e trarei sugestões quando encerrarem.");
+      clearTimeout(state.timerAutoMinimizar);
+      state.timerAutoMinimizar = setTimeout(() => encerrarCaminhadaEMinimizar(), 3500);
     } else {
       saltarNaTela();
       gerarSugestaoPosConversa();
@@ -601,7 +957,7 @@
     const resumo = state.contextoConversa.slice(-6).join(" | ");
     state.contextoConversa = [];
     await responderComIA(
-      `A conversa humana terminou. De 2 sugestoes praticas e diretas sobre: "${resumo}".`,
+      `A conversa humana terminou. Dê 2 sugestões práticas e diretas sobre: "${resumo}".`,
       true
     );
   }
@@ -636,7 +992,7 @@
           if (card) card.classList.remove("lumen-discreto");
           if (btn) {
             btn.classList.remove("alerta");
-            btn.textContent = "🤫 Nao se envolva";
+            btn.textContent = "🤫 Não se envolva";
           }
           atualizarBadgePerfil();
           saltarNaTela();
@@ -676,7 +1032,7 @@
       const btnCriar = document.getElementById("btnCriar");
       if (campo && btnCriar) {
         campo.value = limpa.replace(/l[úu]men[,\s]*/gi, "");
-        falar("Enviando comando para o Nucleo IA.");
+        falar("Enviando comando para o Núcleo IA.");
         btnCriar.click();
         return;
       }
@@ -695,11 +1051,12 @@
     const cfg = obterConfigVozEPostura();
     const falaBox = document.getElementById("lumen-fala");
     if (falaBox) falaBox.textContent = "Pensando...";
+    iniciarCaminhadaConversa(14000);
 
-    const instrucao = `Voce e LUMEN, assistente virtual do Nucleo IA.
+    const instrucao = `Você é LÚMEN, assistente virtual do Núcleo IA.
 Perfil: Nome "${state.perfil.nome}", ${cfg.estilo}.
-Responda no mesmo idioma ou no idioma pedido, de forma curta (ate 2-3 frases) e util.
-${isSugestaoPosConversa ? "De sugestoes sobre a conversa encerrada." : ""}
+Responda no mesmo idioma ou no idioma pedido, de forma curta (até 2-3 frases) e útil.
+${isSugestaoPosConversa ? "Dê sugestões sobre a conversa encerrada." : ""}
 Mensagem: ${mensagemUsuario}`;
 
     try {
@@ -710,7 +1067,7 @@ Mensagem: ${mensagemUsuario}`;
       });
       const dados = await resp.json();
       const texto = (dados.reply || dados.text || dados.code || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      falar(texto ? texto.slice(0, 380) : "Nao recebi resposta do servidor agora.");
+      falar(texto ? texto.slice(0, 380) : "Não recebi resposta do servidor agora.");
     } catch (_) {
       falar("Estou sem acesso ao servidor no momento.");
     }
@@ -721,7 +1078,7 @@ Mensagem: ${mensagemUsuario}`;
     const btn = document.getElementById("lumen-btn-escuta");
 
     if (!SpeechRecognition) {
-      falar("Seu navegador nao suporta reconhecimento de voz continuo.");
+      falar("Seu navegador não suporta reconhecimento de voz contínuo.");
       return;
     }
 
@@ -763,7 +1120,7 @@ Mensagem: ${mensagemUsuario}`;
           btn.textContent = "🎙 Ativar Escuta";
         }
         atualizarBadgePerfil();
-        alert("Permissao de microfone bloqueada no navegador.");
+        alert("Permissão de microfone bloqueada no navegador.");
       }
     };
 
