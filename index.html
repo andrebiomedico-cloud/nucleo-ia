@@ -658,7 +658,7 @@
           <p>Digite ou fale um comando ao lado e clique em <strong>Criar Agora</strong>.</p>
         </div>
 
-        <iframe id="frameJogo" allowfullscreen allow="fullscreen"></iframe>
+        <iframe id="frameJogo" allow="fullscreen"></iframe>
         <img id="imagemGerada" alt="Imagem gerada pela Núcleo IA" />
 
         <div id="loaderPalco" class="loader-overlay">
@@ -945,4 +945,112 @@
 
     async function alternarTelaCheia() {
       const alvo = document.getElementById("palcoJogo") || document.getElementById("frameJogo");
-      const botao = document.getElementBy
+      const botao = document.getElementById("btnTelaCheia");
+      if (!alvo) return;
+
+      try {
+        if (!document.fullscreenElement) {
+          await alvo.requestFullscreen();
+          if (botao) botao.textContent = "✕ Sair da Tela Cheia";
+        } else {
+          await document.exitFullscreen();
+          if (botao) botao.textContent = "⛶ Tela Cheia";
+        }
+      } catch (erro) {
+        console.warn("Tela cheia não suportada ou bloqueada:", erro);
+      }
+    }
+
+    document.addEventListener("fullscreenchange", () => {
+      const botao = document.getElementById("btnTelaCheia");
+      if (!botao) return;
+      botao.textContent = document.fullscreenElement ? "✕ Sair da Tela Cheia" : "⛶ Tela Cheia";
+    });
+
+    async function gerarCriacao() {
+      const campo = document.getElementById("campoPrompt");
+      const btnCriar = document.getElementById("btnCriar");
+      const loader = document.getElementById("loaderPalco");
+      const placeholder = document.getElementById("placeholderPalco");
+      const frame = document.getElementById("frameJogo");
+      const img = document.getElementById("imagemGerada");
+      const motor = document.getElementById("motorAtivo");
+
+      const promptBase = campo.value.trim();
+      if (promptBase.length < 2) {
+        alert("Digite ou fale um comando para criar seu jogo ou imagem.");
+        return;
+      }
+
+      if (modoAtual === "free" && creditosRestantes <= 0) {
+        alert("Seus 5 créditos gratuitos de hoje acabaram. Ative o Modo Pro (Demo) no topo para continuar testando!");
+        return;
+      }
+
+      const ativos = obterJogadoresAtivos();
+      const regraJogadores = ativos.length > 1
+        ? ` Modo grupo ativo com exatamente ${ativos.length} jogadores (${ativos.map(j => `${j.nome} com ${j.personagem} e ${j.cenarioCor}`).join("; ")}). Mostre o painel de fases apenas para esses ${ativos.length} jogadores ativos.`
+        : " Inicie em modo individual (1 jogador), sem exibir cartões ou placar de múltiplos jogadores enquanto não houver outros jogadores na partida.";
+
+      const promptFinal = promptBase + regraJogadores + " Inclua função Voltar Jogada (Z ou Ctrl+Z).";
+
+      btnCriar.disabled = true;
+      loader.style.display = "flex";
+      motor.textContent = "Processando...";
+
+      try {
+        const resposta = await fetch("/api/gerar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: promptFinal, mode: modoAtual })
+        });
+
+        const dados = await resposta.json();
+
+        if (!resposta.ok || dados.error) {
+          throw new Error(dados.error || "Falha ao gerar conteúdo.");
+        }
+
+        placeholder.style.display = "none";
+
+        if (dados.type === "image") {
+          frame.style.display = "none";
+          img.src = dados.imageUrl;
+          img.style.display = "block";
+        } else {
+          img.style.display = "none";
+          frame.onload = () => notificarIframeJogadores();
+          frame.srcdoc = dados.code;
+          frame.style.display = "block";
+        }
+
+        motor.textContent = dados.provider || "Multi-IA Ativa";
+
+        if (modoAtual === "free" && creditosRestantes > 0) {
+          creditosRestantes--;
+          document.getElementById("creditosTexto").textContent = `${creditosRestantes}/5`;
+        }
+      } catch (erro) {
+        motor.textContent = "Erro na geração";
+        alert("Aviso: " + erro.message);
+      } finally {
+        btnCriar.disabled = false;
+        loader.style.display = "none";
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      const btnCriar = document.getElementById("btnCriar");
+      if (btnCriar) {
+        btnCriar.addEventListener("click", gerarCriacao);
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const salaParam = params.get("sala");
+      if (salaParam) {
+        ativarSalaComCodigo(salaParam.toUpperCase());
+      }
+    });
+  </script>
+</body>
+</html>
