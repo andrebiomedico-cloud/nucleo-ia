@@ -6,8 +6,11 @@
 
   const state = {
     escutaAtiva: false,
+    escutaRodandoAgora: false,
+    pausadoPorFala: false,
     naoSeEnvolva: false,
     falando: false,
+    surpreso: false,
     minimizado: true,
     despertouNaSessao: false,
     caminhandoNaTela: false,
@@ -19,6 +22,7 @@
     ultimoQuadroMedia: null,
     ultimoHumorVisual: null,
     sentimento: "calmo",
+    statusMicDiagnostico: "",
     posX: 0,
     posY: 0,
     velX: 1.35,
@@ -31,6 +35,8 @@
     timerPasso: null,
     timerBocaFala: null,
     timerRestartEscuta: null,
+    timerSurpresa: null,
+    ultimaReacaoSurpresaMs: 0,
     recognition: null,
     ultimaFraseAcionada: "",
     contextoConversa: [],
@@ -76,6 +82,68 @@
       return "Boa noite";
     }
     return "Boa madrugada";
+  }
+
+  function tocarSomSurpresa() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(520, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1180, ctx.currentTime + 0.09);
+      gain.gain.setValueAtTime(0.055, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.13);
+    } catch (_) {}
+  }
+
+  function reagirSurpresaAoOuvir(duracaoMs = 680) {
+    const agora = Date.now();
+    if (agora - state.ultimaReacaoSurpresaMs < 1800) return;
+    state.ultimaReacaoSurpresaMs = agora;
+
+    const root = document.getElementById("lumen-root");
+    if (!root) return;
+
+    state.surpreso = true;
+    root.classList.add("surpresa-ouvindo");
+    tocarSomSurpresa();
+
+    const boca = root.querySelector(".eva-sorriso");
+    if (boca && !state.falando) {
+      boca.style.width = "10px";
+      boca.style.height = "10px";
+      boca.style.border = "2.2px solid #a5f3fc";
+      boca.style.background = "rgba(34, 211, 238, 0.42)";
+      boca.style.borderRadius = "50%";
+      boca.style.opacity = "1";
+      boca.style.transform = "scale(1.12)";
+    }
+
+    clearTimeout(state.timerSurpresa);
+    state.timerSurpresa = setTimeout(() => {
+      state.surpreso = false;
+      const r = document.getElementById("lumen-root");
+      if (r) {
+        r.classList.remove("surpresa-ouvindo");
+        const b = r.querySelector(".eva-sorriso");
+        if (b && !state.falando) {
+          b.style.width = "";
+          b.style.height = "";
+          b.style.border = "";
+          b.style.background = "";
+          b.style.borderRadius = "";
+          b.style.opacity = "";
+          b.style.transform = "";
+        }
+      }
+    }, duracaoMs);
   }
 
   async function alternarVisaoCameraFrontal(forcarEstado = null) {
@@ -222,7 +290,12 @@
     const alturaPx = Math.round(4 + a * 7.5);
     const larguraPx = Math.round((modoFeliz ? 13 : 10) + a * 5);
     boca.style.width = `${larguraPx}px`;
-    boca.style.height = `${alturaPx}px`; boca.style.border = "2px solid #67e8f9"; boca.style.background = a > 0.45 ? "rgba(34, 211, 238, 0.36)" : "rgba(34, 211, 238, 0.16)"; boca.style.borderRadius = a > 0.6 ? "7px 7px 11px 11px" : "999px"; boca.style.opacity = "1"; boca.style.transform = `scaleY(${(0.85 + a * 0.35).toFixed(2)})`;
+    boca.style.height = `${alturaPx}px`;
+    boca.style.border = "2px solid #67e8f9";
+    boca.style.background = a > 0.45 ? "rgba(34, 211, 238, 0.36)" : "rgba(34, 211, 238, 0.16)";
+    boca.style.borderRadius = a > 0.6 ? "7px 7px 11px 11px" : "999px";
+    boca.style.opacity = "1";
+    boca.style.transform = `scaleY(${(0.85 + a * 0.35).toFixed(2)})`;
   }
 
   function iniciarModulacaoBoca(textoRef = "", rateRef = 1) {
@@ -317,16 +390,19 @@
   function despertarRoboPorClique() {
     state.despertouNaSessao = true;
     state.escutaAtiva = true;
+    state.pausadoPorFala = false;
+    state.statusMicDiagnostico = "Iniciando mic...";
     state.minimizado = true;
     ativarExpressaoOlhosFelizes(3800);
     renderizarEtapaOuCard();
     tocarSomSalto();
     acenarTchau(1700);
-    iniciarEscutaContinua(false);
     iniciarCaminhadaConversa();
 
     const saudacao = obterSaudacaoPorHora();
-    falar(`Oi, ${state.perfil.nome}!${saudacao}! Em que posso ajudar, pode contar comigo.`);
+    falar(`Oi, ${state.perfil.nome}! ${saudacao}! Em que posso ajudar, pode contar comigo.`, "pt", () => {
+      iniciarEscutaContinua(false);
+    });
   }
 
   function calcularIdadeAtual() {
@@ -466,437 +542,3 @@
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.21);
-    } catch (_) {}
-  }
-
-  function detectarSentimentoTexto(texto) {
-    const t = (texto || "").toLowerCase();
-    if (state.naoSeEnvolva) return "discreto";
-    if (/\b(parabéns|parabens|ótimo|otimo|legal|incrível|incrivel|feliz|alegria|boa|sucesso|adorei|tchau|até logo|ate logo|bom dia|boa tarde|boa noite|boa madrugada|pode contar comigo|em que posso ajudar)\b/.test(t)) {
-      return "feliz";
-    }
-    if (/\b(difícil|dificil|problema|erro|triste|preocup|cansaço|cansaco|falha|duro|pesado)\b/.test(t)) {
-      return "empatico";
-    }
-    if (/\b(como|qual|onde|por que|por quê|será|sera|explora|curios|descobrir|mapa|pesquis)\b|\?/.test(t)) {
-      return "curioso";
-    }
-    if (/\b(analis|pensand|estratégia|estrategia|planej|sugest|alternativa|saída|saida)\b/.test(t)) {
-      return "pensativo";
-    }
-    return "calmo";
-  }
-
-  function definirSentimento(novoSentimento) {
-    state.sentimento = novoSentimento || "calmo";
-    const root = document.getElementById("lumen-root");
-    if (!root) return;
-    root.dataset.sentimento = state.sentimento;
-    if (state.sentimento !== "feliz") {
-      root.classList.remove("alegre-falando");
-    }
-  }
-
-  function acenarTchau(duracaoMs = 1700) {
-    const root = document.getElementById("lumen-root");
-    if (!root) return;
-    ativarExpressaoOlhosFelizes(duracaoMs + 600);
-    root.classList.add("dando-tchau");
-    clearTimeout(state.timerTchau);
-    state.timerTchau = setTimeout(() => {
-      root.classList.remove("dando-tchau");
-    }, duracaoMs);
-  }
-
-  document.addEventListener("mousemove", (ev) => {
-    const mx = ev.clientX;
-    const my = ev.clientY;
-
-    if (state.ultimoMouseX !== null && state.ultimoMouseY !== null && state.despertouNaSessao) {
-      const dx = mx - state.ultimoMouseX;
-      const dy = my - state.ultimoMouseY;
-
-      if (Math.hypot(dx, dy) > 1.5) {
-        state.evasaoX = Math.max(-7.5, Math.min(7.5, state.evasaoX - dx * 0.24));
-        state.evasaoY = Math.max(-7.5, Math.min(7.5, state.evasaoY - dy * 0.24));
-      }
-    }
-
-    state.ultimoMouseX = mx;
-    state.ultimoMouseY = my;
-
-    const root = document.getElementById("lumen-root");
-    if (!root || state.etapaOnboarding !== "concluido" || !state.despertouNaSessao) return;
-
-    const r = root.getBoundingClientRect();
-    const centroX = r.left + r.width / 2;
-    const centroY = r.top + r.height / 2;
-    const distX = centroX - mx;
-    const distY = centroY - my;
-    const dist = Math.hypot(distX, distY);
-
-    if (dist < 190 && dist > 1) {
-      if (!state.caminhandoNaTela && state.perfil.configurado) {
-        iniciarCaminhadaConversa();
-      }
-      const forca = ((190 - dist) / 190) * 4.5;
-      state.evasaoX += (distX / dist) * forca;
-      state.evasaoY += (distY / dist) * forca;
-    }
-  });
-
-  function aplicarPosicaoCaminhada() {
-    const root = document.getElementById("lumen-root");
-    if (!root) return;
-    root.style.transform = `translate3d(${Math.round(state.posX)}px,${Math.round(state.posY)}px, 0)`;
-  }
-
-  function iniciarCaminhadaConversa() {
-    const root = document.getElementById("lumen-root");
-    if (!root || !state.despertouNaSessao) return;
-
-    clearTimeout(state.timerAutoMinimizar);
-
-    if (!state.caminhandoNaTela) {
-      const alvoX = -(Math.max(120, window.innerWidth * 0.25));
-      const alvoY = -(Math.max(70, window.innerHeight * 0.18));
-      state.posX = alvoX;
-      state.posY = alvoY;
-      state.velX = (Math.random() > 0.5 ? 1 : -1) * 1.15;
-      state.velY = (Math.random() > 0.5 ? 1 : -1) * 0.8;
-      state.evasaoX = 0;
-      state.evasaoY = 0;
-      state.caminhandoNaTela = true;
-      root.classList.add("caminhando");
-      aplicarPosicaoCaminhada();
-    }
-
-    const passoAnimacao = () => {
-      if (!state.caminhandoNaTela || !state.despertouNaSessao || !state.escutaAtiva) return;
-      const r = root.getBoundingClientRect();
-      const largura = r.width || 90;
-      const altura = r.height || 130;
-
-      const minX = -(window.innerWidth - largura - 24);
-      const maxX = 0;
-      const minY = -(window.innerHeight - altura - 24);
-      const maxY = 0;
-
-      const vxTotal = state.velX + state.evasaoX;
-      const vyTotal = state.velY + state.evasaoY;
-
-      state.posX += vxTotal;
-      state.posY += vyTotal;
-
-      state.evasaoX *= 0.88;
-      state.evasaoY *= 0.88;
-
-      if (state.posX <= minX) {
-        state.posX = minX;
-        state.velX = Math.abs(state.velX);
-        state.evasaoX = Math.abs(state.evasaoX) * 0.5;
-      } else if (state.posX >= maxX) {
-        state.posX = maxX;
-        state.velX = -Math.abs(state.velX);
-        state.evasaoX = -Math.abs(state.evasaoX) * 0.5;
-      }
-
-      if (state.posY <= minY) {
-        state.posY = minY;
-        state.velY = Math.abs(state.velY);
-        state.evasaoY = Math.abs(state.evasaoY) * 0.5;
-      } else if (state.posY >= maxY) {
-        state.posY = maxY;
-        state.velY = -Math.abs(state.velY);
-        state.evasaoY = -Math.abs(state.evasaoY) * 0.5;
-      }
-
-      aplicarPosicaoCaminhada();
-      state.rafCaminhada = requestAnimationFrame(passoAnimacao);
-    };
-
-    cancelAnimationFrame(state.rafCaminhada);
-    state.rafCaminhada = requestAnimationFrame(passoAnimacao);
-
-    clearInterval(state.timerPasso);
-    state.timerPasso = setInterval(() => {
-      if (!state.caminhandoNaTela) return;
-      state.velX = (Math.random() > 0.5 ? 1 : -1) * (0.9 + Math.random() * 0.5);
-      state.velY = (Math.random() > 0.5 ? 1 : -1) * (0.65 + Math.random() * 0.4);
-    }, 2600);
-  }
-
-  function encerrarCaminhadaEMinimizar() {
-    state.caminhandoNaTela = false;
-    state.despertouNaSessao = false;
-    state.escutaAtiva = false;
-    state.falando = false;
-    state.evasaoX = 0;
-    state.evasaoY = 0;
-    clearTimeout(state.timerRestartEscuta);
-    cancelAnimationFrame(state.rafCaminhada);
-    clearInterval(state.timerPasso);
-    pararModulacaoBoca();
-    pararVisaoCameraFrontal();
-
-    if (state.recognition) {
-      try {
-        state.recognition.onend = null;
-        state.recognition.stop();
-      } catch (_) {}
-      state.recognition = null;
-    }
-
-    const root = document.getElementById("lumen-root");
-    if (root) {
-      root.classList.remove("caminhando");
-      root.classList.remove("alegre-falando");
-      root.style.transform = "translate3d(0px, 0px, 0)";
-    }
-    state.posX = 0;
-    state.posY = 0;
-
-    if (state.perfil.configurado && state.etapaOnboarding === "concluido") {
-      state.minimizado = true;
-      definirSentimento("calmo");
-      renderizarEtapaOuCard();
-    }
-  }
-
-  function templateRoboEvaExpressivo(modoBadge = false) {
-    return `
-      <div class="eva-figura ${modoBadge ? "eva-badge" : ""}">
-        <div class="eva-cabeca">
-          <div class="eva-visor">
-            <div class="eva-olhos-linha">
-              <span class="eva-olho esq"></span>
-              <span class="eva-olho dir"></span>
-            </div>
-            <span class="eva-sorriso"></span>
-          </div>
-        </div>
-        <div class="eva-corpo-linha">
-          <span class="eva-braco esq"></span>
-          <div class="eva-tronco">
-            <span class="eva-anel"></span>
-          </div>
-          <span class="eva-braco dir"></span>
-        </div>
-      </div>
-    `;
-  }
-
-  function injetarEstilosEInterface() {
-    if (document.getElementById("lumen-root")) return;
-
-    const style = document.createElement("style");
-    style.textContent = `
-      #lumen-root {
-        position: fixed;
-        right: 20px;
-        bottom: 20px;
-        z-index: 99999;
-        font-family: 'Segoe UI', system-ui, sans-serif;
-        display: flex;
-        flex-direction: column-reverse;
-        align-items: flex-end;
-        gap: 10px;
-        will-change: transform;
-      }
-
-      #lumen-eva-mini {
-        display: none;
-        flex-direction: column;
-        align-items: center;
-        cursor: pointer;
-        user-select: none;
-        transition: transform 0.2s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.2s ease;
-        filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.72));
-      }
-
-      #lumen-eva-mini:hover {
-        transform: translateY(-4px) scale(1.06);
-      }
-
-      #lumen-eva-mini.visivel {
-        display: flex !important;
-      }
-
-      #lumen-eva-mini.discreto {
-        opacity: 0.94;
-        transform: scale(0.98);
-      }
-
-      .eva-figura {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        animation: evaFlutuar 3.2s ease-in-out infinite;
-      }
-
-      .eva-cabeca {
-        width: 64px;
-        height: 48px;
-        background: radial-gradient(circle at 32% 24%, #ffffff 0%, #f1f5f9 58%, #cbd5e1 100%);
-        border-radius: 32px 32px 24px 24px;
-        border: 1px solid rgba(255, 255, 255, 0.95);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: inset 0 -4px 9px rgba(148, 163, 184, 0.35), 0 6px 14px rgba(0, 0, 0, 0.25);
-        transition: transform 0.2s ease;
-      }
-
-      .eva-visor {
-        width: 48px;
-        height: 28px;
-        background: linear-gradient(180deg, #050b14, #0b192c);
-        border-radius: 16px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 3px;
-        border: 1px solid rgba(56, 189, 248, 0.4);
-        box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8);
-      }
-
-      .eva-olhos-linha {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 9px;
-      }
-
-      .eva-olho {
-        width: 11px;
-        height: 7px;
-        border-radius: 999px;
-        background: #22d3ee;
-        box-shadow: 0 0 10px #22d3ee, 0 0 18px rgba(34, 211, 238, 0.75);
-        transition: all 0.18s ease;
-      }
-
-      .eva-sorriso {
-        width: 12px;
-        height: 4px;
-        border-bottom: 2px solid rgba(103, 232, 249, 0.85);
-        border-radius: 0 0 10px 10px;
-        opacity: 0.75;
-        transition: width 0.08s ease, height 0.08s ease, border-radius 0.08s ease, background 0.08s ease, transform 0.08s ease;
-      }
-
-      #lumen-root[data-sentimento="feliz"] .eva-olho {
-        height: 8px;
-        width: 12px;
-        border-radius: 14px 14px 5px 5px;
-        background: #38bdf8;
-        box-shadow: 0 0 12px #38bdf8, 0 0 22px rgba(56, 189, 248, 0.9);
-      }
-
-      #lumen-root[data-sentimento="feliz"] .eva-sorriso {
-        width: 16px;
-        height: 7px;
-        border-bottom: 2.4px solid #67e8f9;
-        border-radius: 0 0 14px 14px;
-        opacity: 1;
-      }
-
-      #lumen-root[data-sentimento="feliz"].falando .eva-olho,
-      #lumen-root[data-sentimento="feliz"].alegre-falando .eva-olho {
-        animation: lumenOlhosFelizesFalando 0.42s ease-in-out infinite alternate;
-      }
-
-      @keyframes lumenOlhosFelizesFalando {
-        0% {
-          transform: translateY(0px) scaleX(1) scaleY(0.95);
-          box-shadow: 0 0 10px #38bdf8, 0 0 18px rgba(56, 189, 248, 0.75);
-        }
-        50% {
-          transform: translateY(-2px) scaleX(1.14) scaleY(1.18);
-          box-shadow: 0 0 15px #67e8f9, 0 0 26px rgba(103, 232, 249, 0.95);
-        }
-        100% {
-          transform: translateY(-1px) scaleX(1.06) scaleY(1.05);
-          box-shadow: 0 0 13px #38bdf8, 0 0 22px rgba(56, 189, 248, 0.85);
-        }
-      }
-
-      #lumen-root[data-sentimento="curioso"] .eva-olho.esq {
-        height: 9px;
-        transform: translateY(-1px);
-      }
-
-      #lumen-root[data-sentimento="curioso"] .eva-olho.dir {
-        height: 6px;
-        transform: translateY(1px);
-      }
-
-      #lumen-root[data-sentimento="curioso"] .eva-cabeca {
-        transform: rotate(-6deg);
-      }
-
-      #lumen-root[data-sentimento="curioso"] .eva-sorriso {
-        width: 7px;
-        height: 7px;
-        border: 2px solid #67e8f9;
-        border-radius: 50%;
-        opacity: 0.95;
-      }
-
-      #lumen-root[data-sentimento="pensativo"] .eva-cabeca {
-        transform: rotate(7deg);
-      }
-
-      #lumen-root[data-sentimento="pensativo"] .eva-olho {
-        height: 5px;
-        background: #7dd3fc;
-      }
-
-      #lumen-root[data-sentimento="pensativo"] .eva-sorriso {
-        width: 10px;
-        height: 0;
-        border: none;
-        border-top: 2px solid rgba(125, 211, 252, 0.8);
-        border-radius: 999px;
-      }
-
-      #lumen-root[data-sentimento="empatico"] .eva-olho {
-        height: 6px;
-        background: #67e8f9;
-      }
-
-      #lumen-root[data-sentimento="empatico"] .eva-sorriso {
-        width: 11px;
-        height: 5px;
-        border-bottom: 2px solid #a5f3fc;
-        opacity: 0.9;
-      }
-
-      #lumen-root[data-sentimento="discreto"] .eva-olho {
-        height: 2px;
-        width: 9px;
-        background: #94a3b8;
-        box-shadow: none;
-      }
-
-      #lumen-root[data-sentimento="discreto"] .eva-sorriso {
-        opacity: 0.25;
-        width: 8px;
-      }
-
-      #lumen-root.falando .eva-olho {
-        transform: scale(1.12);
-      }
-
-      #lumen-root.falando .eva-braco.esq {
-        transform-origin: top center;
-        animation: lumenGestoEsq 0.85s ease-in-out infinite alternate;
-      }
-
-      #lumen-root.falando .eva-braco.dir {
-        transform-origin: top center;
-        animation: lumenGestoDir 0.95s ease-in-out infinite alternate;
-      }
