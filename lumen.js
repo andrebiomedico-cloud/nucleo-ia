@@ -25,7 +25,7 @@
     timerFimConversa: null,
     timerAutoMinimizar: null,
     vozesDisponiveis: [],
-    etapaOnboarding: "convite", // "convite" | "sexo" | "idade" | "concluido"
+    etapaOnboarding: "convite",
     rascunhoPerfil: { nome: "", sexo: "masculino", anoNascimento: 1988 },
     perfil: carregarPerfil()
   };
@@ -163,9 +163,6 @@
     } catch (_) {}
   }
 
-  /* ========================================================================
-     CAMINHADA LIVRE PELO SITE + DESVIO DO MOVIMENTO DO MOUSE
-     ======================================================================== */
   document.addEventListener("mousemove", (ev) => {
     const mx = ev.clientX;
     const my = ev.clientY;
@@ -174,7 +171,6 @@
       const dx = mx - state.ultimoMouseX;
       const dy = my - state.ultimoMouseY;
 
-      // Se o mouse esta se movendo, joga a evasao para o lado oposto
       if (Math.hypot(dx, dy) > 1.5) {
         state.evasaoX = Math.max(-7.5, Math.min(7.5, state.evasaoX - dx * 0.22));
         state.evasaoY = Math.max(-7.5, Math.min(7.5, state.evasaoY - dy * 0.22));
@@ -184,7 +180,6 @@
     state.ultimoMouseX = mx;
     state.ultimoMouseY = my;
 
-    // Afastamento extra se o cursor se aproximar do Lumen enquanto visivel
     const root = document.getElementById("lumen-root");
     if (!root || state.etapaOnboarding !== "concluido") return;
 
@@ -246,7 +241,6 @@
       state.posX += vxTotal;
       state.posY += vyTotal;
 
-      // Decaimento suave da impulsao de evasao
       state.evasaoX *= 0.88;
       state.evasaoY *= 0.88;
 
@@ -1074,69 +1068,4 @@ Mensagem: ${mensagemUsuario}`;
   }
 
   function alternarEscutaContinua() {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const btn = document.getElementById("lumen-btn-escuta");
-
-    if (!SpeechRecognition) {
-      falar("Seu navegador não suporta reconhecimento de voz contínuo.");
-      return;
-    }
-
-    if (state.escutaAtiva) {
-      state.escutaAtiva = false;
-      if (state.recognition) state.recognition.stop();
-      if (btn) {
-        btn.classList.remove("ativo");
-        btn.textContent = "🎙 Ativar Escuta";
-      }
-      atualizarBadgePerfil();
-      return;
-    }
-
-    state.escutaAtiva = true;
-    if (btn) {
-      btn.classList.add("ativo");
-      btn.textContent = "🟢 Escuta Ativa";
-    }
-    atualizarBadgePerfil();
-
-    const rec = new SpeechRecognition();
-    rec.lang = "pt-BR";
-    rec.continuous = true;
-    rec.interimResults = false;
-
-    rec.onresult = (event) => {
-      const ultimo = event.results[event.results.length - 1];
-      if (ultimo && ultimo.isFinal) {
-        processarFalaCapturada(ultimo[0].transcript);
-      }
-    };
-
-    rec.onerror = (event) => {
-      if (event.error === "not-allowed") {
-        state.escutaAtiva = false;
-        if (btn) {
-          btn.classList.remove("ativo");
-          btn.textContent = "🎙 Ativar Escuta";
-        }
-        atualizarBadgePerfil();
-        alert("Permissão de microfone bloqueada no navegador.");
-      }
-    };
-
-    rec.onend = () => {
-      if (state.escutaAtiva) {
-        try {
-          rec.start();
-        } catch (_) {}
-      }
-    };
-
-    state.recognition = rec;
-    rec.start();
-    saltarNaTela();
-    falar(`Escuta sempre ativa ligada, ${state.perfil.nome}.`);
-  }
-
-  window.addEventListener("DOMContentLoaded", injetarEstilosEInterface);
-})();
+    const SpeechRecognition = window.
