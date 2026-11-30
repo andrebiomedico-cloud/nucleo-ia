@@ -11,7 +11,7 @@
     minimizado: false,
     despertouNaSessao: false,
     caminhandoNaTela: false,
-    sentimento: "calmo", // "feliz" | "curioso" | "calmo" | "pensativo" | "empatico" | "discreto"
+    sentimento: "calmo",
     posX: 0,
     posY: 0,
     velX: 1.35,
@@ -68,7 +68,6 @@
       console.warn("Lumen: erro ao salvar perfil", e);
     }
 
-    // Conversao imediata para o robo na tela, em espera ate o clique do operador
     state.etapaOnboarding = "concluido";
     state.minimizado = true;
     state.despertouNaSessao = false;
@@ -486,8 +485,8 @@
       }
 
       #lumen-eva-mini.discreto {
-        opacity: 0.65;
-        transform: scale(0.92);
+        opacity: 0.92;
+        transform: scale(0.98);
       }
 
       .eva-figura {
@@ -712,13 +711,21 @@
         box-shadow: inset 0 -5px 10px rgba(148, 163, 184, 0.35);
       }
 
+      /* Sinal no peito: vermelho em espera antes do clique, cor atual ativa apos clicar */
       .eva-anel {
         width: 15px;
         height: 15px;
         border-radius: 50%;
-        border: 2px solid rgba(56, 189, 248, 0.6);
-        background: rgba(14, 165, 233, 0.14);
-        box-shadow: 0 0 8px rgba(56, 189, 248, 0.25);
+        border: 2.2px solid #38bdf8;
+        background: rgba(56, 189, 248, 0.18);
+        box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+        transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+      }
+
+      #lumen-root.em-espera .eva-anel {
+        border-color: #ef4444;
+        background: rgba(239, 68, 68, 0.22);
+        box-shadow: 0 0 11px rgba(239, 68, 68, 0.72);
       }
 
       .eva-figura.eva-badge {
@@ -1127,10 +1134,12 @@
   }
 
   function atualizarBadgePerfil() {
+    const root = document.getElementById("lumen-root");
     const statusEl = document.getElementById("lumen-status-texto");
     const miniEva = document.getElementById("lumen-eva-mini");
     const idade = calcularIdadeAtual();
-    const modo = !state.despertouNaSessao
+    const emEspera = !state.despertouNaSessao;
+    const modo = emEspera
       ? "Em espera (clique)"
       : state.naoSeEnvolva
         ? "Discreto"
@@ -1138,15 +1147,18 @@
           ? "Ouvindo"
           : "Ativo";
 
+    if (root) {
+      root.classList.toggle("em-espera", emEspera);
+    }
     if (statusEl) {
       statusEl.textContent = `${modo} • ${state.perfil.nome} (${idade}a)`;
     }
     if (miniEva) {
       miniEva.classList.toggle("ouvindo", state.despertouNaSessao && state.escutaAtiva && !state.naoSeEnvolva);
-      miniEva.classList.toggle("discreto", !state.despertouNaSessao || state.naoSeEnvolva);
+      miniEva.classList.toggle("discreto", emEspera || state.naoSeEnvolva);
       miniEva.title = state.despertouNaSessao
         ? `LÚMEN (${modo}) — Desviando do mouse e interagindo.`
-        : `LÚMEN em espera — Clique nele para despertar, desviar do mouse e falar.`;
+        : `LÚMEN em espera (sinal vermelho) — Clique nele para acordar, desviar do mouse e falar.`;
     }
   }
 
