@@ -63,7 +63,8 @@ Regras obrigatórias:
 - Responda EXCLUSIVAMENTE com o código HTML puro, começando com <!DOCTYPE html> e terminando com </html>.
 - NÃO coloque blocos markdown (\`\`\`html), explicações antes ou depois.
 - Tudo deve funcionar offline dentro de um iframe sem depender de imagens externas quebradas (use Canvas, SVG ou CSS).
-- Interface em Português do Brasil, visual moderno e controles intuitivos (teclado e toque/mouse).`;
+- Interface em Português do Brasil, visual moderno e controles intuitivos (teclado e toque/mouse).
+- REGRA DE JOGABILIDADE OBRIGATÓRIA: Todo jogo criado DEVE ter uma função funcional de "Voltar jogada" (Undo), com um botão bem visível na tela (ex.: "↩ Voltar Jogada") e atalho na tecla Z, salvando o histórico de movimentos/estados anteriores para o jogador desfazer a última ação sem precisar reiniciar a fase.`;
 
     const debugErrors = [];
 
