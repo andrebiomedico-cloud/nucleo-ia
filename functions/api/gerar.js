@@ -58,6 +58,8 @@ Regras obrigatórias:
 - Tudo deve funcionar offline dentro de um iframe sem depender de imagens externas quebradas (use Canvas, SVG ou CSS).
 - Interface em Português do Brasil, visual moderno e controles intuitivos (teclado e toque/mouse).`;
 
+    const debugErrors = [];
+
     if (env.GEMINI_API_KEY) {
       const geminiModel = mode === "pro" ? "gemini-2.5-pro" : "gemini-2.5-flash";
       try {
@@ -74,8 +76,8 @@ Regras obrigatórias:
           }
         );
 
+        const data = await res.json();
         if (res.ok) {
-          const data = await res.json();
           let code = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
           code = code.replace(/^```html\s*/i, "").replace(/```\s*$/i, "").trim();
           if (code.includes("<html")) {
@@ -83,12 +85,17 @@ Regras obrigatórias:
               type: "code",
               provider: `Google ${geminiModel}`,
               code
-            }), {
-              headers: { "Content-Type": "application/json" }
-            });
+            }), { headers: { "Content-Type": "application/json" } });
           }
+          debugErrors.push("Gemini respondeu sem HTML.");
+        } else {
+          debugErrors.push(`Gemini (${res.status}): ${data?.error?.message || "Erro"}`);
         }
-      } catch (err) {}
+      } catch (err) {
+        debugErrors.push(`Gemini Falha: ${err.message}`);
+      }
+    } else {
+      debugErrors.push("GEMINI_API_KEY ausente na Cloudflare.");
     }
 
     if (env.GROQ_API_KEY) {
@@ -109,8 +116,8 @@ Regras obrigatórias:
           })
         });
 
+        const data = await res.json();
         if (res.ok) {
-          const data = await res.json();
           let code = data?.choices?.[0]?.message?.content || "";
           code = code.replace(/^```html\s*/i, "").replace(/```\s*$/i, "").trim();
           if (code.includes("<html")) {
@@ -118,23 +125,28 @@ Regras obrigatórias:
               type: "code",
               provider: "Groq Llama 3.3 70B",
               code
-            }), {
-              headers: { "Content-Type": "application/json" }
-            });
+            }), { headers: { "Content-Type": "application/json" } });
           }
+          debugErrors.push("Groq respondeu sem HTML.");
+        } else {
+          debugErrors.push(`Groq (${res.status}): ${data?.error?.message || "Erro"}`);
         }
-      } catch (err) {}
+      } catch (err) {
+        debugErrors.push(`Groq Falha: ${err.message}`);
+      }
+    } else {
+      debugErrors.push("GROQ_API_KEY ausente na Cloudflare.");
     }
 
     return new Response(JSON.stringify({
-      error: "Todas as IAs gratuitas atingiram o limite momentâneo. Tente novamente em alguns segundos."
+      error: `Detalhe técnico: ${debugErrors.join(" | ")}`
     }), {
       status: 503,
       headers: { "Content-Type": "application/json" }
     });
 
   } catch (error) {
-    return new Response(JSON.stringify({ error: "Erro interno ao processar pedido." }), {
+    return new Response(JSON.stringify({ error: `Erro interno: ${error.message}` }), {
       status: 500,
       headers: { "Content-Type": "application/json" }
     });
