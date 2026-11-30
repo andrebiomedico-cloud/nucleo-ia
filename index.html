@@ -1,1254 +1,1142 @@
-<!DOCTYPE html>
-<html lang="pt-BR" translate="no">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="google" content="notranslate" />
-  <title>Núcleo IA — Crie Jogos, Apps e Imagens com um Comando</title>
-  <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+(function () {
+  "use strict";
+
+  const STORAGE_KEY_PERFIL = "lumen_operador_perfil_v2";
+  const STORAGE_KEY_ADIADO = "lumen_convite_adiado_v1";
+
+  const state = {
+    escutaAtiva: false,
+    naoSeEnvolva: false,
+    falando: false,
+    minimizado: false,
+    caminhandoNaTela: false,
+    posX: 0,
+    posY: 0,
+    velX: 1.35,
+    velY: 0.95,
+    evasaoX: 0,
+    evasaoY: 0,
+    ultimoMouseX: null,
+    ultimoMouseY: null,
+    rafCaminhada: null,
+    timerPasso: null,
+    recognition: null,
+    contextoConversa: [],
+    timerFimConversa: null,
+    timerAutoMinimizar: null,
+    vozesDisponiveis: [],
+    etapaOnboarding: "convite", // "convite" | "sexo" | "idade" | "concluido"
+    rascunhoPerfil: { nome: "", sexo: "masculino", anoNascimento: 1988 },
+    perfil: carregarPerfil()
+  };
+
+  function carregarPerfil() {
+    try {
+      const salvo = localStorage.getItem(STORAGE_KEY_PERFIL);
+      if (salvo) {
+        const parsed = JSON.parse(salvo);
+        if (parsed && parsed.configurado && parsed.sexo && parsed.anoNascimento) {
+          return parsed;
+        }
+      }
+    } catch (e) {
+      console.warn("Lumen: erro ao ler perfil", e);
+    }
+    return {
+      nome: "Operador",
+      sexo: "masculino",
+      anoNascimento: 1988,
+      configurado: false
+    };
+  }
+
+  function salvarPerfilCompleto(dados) {
+    state.perfil = {
+      nome: (dados.nome || "Operador").trim() || "Operador",
+      sexo: dados.sexo === "feminino" ? "feminino" : "masculino",
+      anoNascimento: Number(dados.anoNascimento) || 1988,
+      configurado: true
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY_PERFIL, JSON.stringify(state.perfil));
+      localStorage.removeItem(STORAGE_KEY_ADIADO);
+    } catch (e) {
+      console.warn("Lumen: erro ao salvar perfil", e);
+    }
+    state.etapaOnboarding = "concluido";
+    state.minimizado = true;
+    renderizarEtapaOuCard();
+  }
+
+  function adiarConviteTemporariamente() {
+    try {
+      localStorage.setItem(STORAGE_KEY_ADIADO, "1");
+    } catch (_) {}
+    state.etapaOnboarding = "concluido";
+    state.minimizado = true;
+    renderizarEtapaOuCard();
+  }
+
+  function calcularIdadeAtual() {
+    const anoAtual = new Date().getFullYear();
+    const ano = Number(state.perfil.anoNascimento) || 1988;
+    return Math.max(3, Math.min(110, anoAtual - ano));
+  }
+
+  function obterConfigVozEPostura() {
+    const idade = calcularIdadeAtual();
+    const sexo = state.perfil.sexo;
+    const isCrianca = idade < 13;
+    const isAdolescente = idade >= 13 && idade < 18;
+
+    let generoVozAlvo = "female";
+    let pitch = 1.0;
+    let rate = 1.0;
+    let estilo = "";
+
+    if (isCrianca) {
+      generoVozAlvo = sexo === "masculino" ? "male" : "female";
+      pitch = Math.min(1.38, 1.15 + (13 - idade) * 0.025);
+      rate = 1.04;
+      estilo = `crianca de ${idade} anos (${sexo}), tom amigavel, educativo e compativel com a idade`;
+    } else if (isAdolescente) {
+      generoVozAlvo = sexo === "masculino" ? "male" : "female";
+      pitch = (sexo === "masculino" ? 0.96 : 1.08) + (18 - idade) * 0.015;
+      rate = 1.02;
+      estilo = `jovem de ${idade} anos (${sexo}), tom parceiro, moderno e respeitoso`;
+    } else if (sexo === "masculino") {
+      generoVozAlvo = "female";
+      pitch = 1.06;
+      rate = 0.97;
+      estilo = "operador homem adulto: voz feminina envolvente, segura, inteligente e respeitadora";
+    } else {
+      generoVozAlvo = "male";
+      pitch = 0.82;
+      rate = 0.95;
+      estilo = "operadora mulher adulta: voz masculina em tom grave, acolhedor, calmo e respeitador";
     }
 
-    body {
-      background: #0b0f17;
-      color: #e2e8f0;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
+    return { idade, sexo, generoVozAlvo, pitch, rate, estilo };
+  }
 
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 16px 28px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      background: #0f1522;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
+  function carregarVozes() {
+    if (!("speechSynthesis" in window)) return;
+    state.vozesDisponiveis = window.speechSynthesis.getVoices();
+  }
 
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
+  if ("speechSynthesis" in window) {
+    carregarVozes();
+    window.speechSynthesis.onvoiceschanged = carregarVozes;
+  }
 
-    .logo-badge {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, #2563eb, #06b6d4);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      font-size: 18px;
-      color: #fff;
-    }
+  function selecionarMelhorVoz(generoAlvo, langPrefix = "pt") {
+    const vozes = state.vozesDisponiveis.length
+      ? state.vozesDisponiveis
+      : ("speechSynthesis" in window ? window.speechSynthesis.getVoices() : []);
 
-    .brand-text h1 {
-      font-size: 18px;
-      font-weight: 700;
-      color: #fff;
-    }
+    const doIdioma = vozes.filter((v) => v.lang.toLowerCase().startsWith(langPrefix.toLowerCase()));
+    const pool = doIdioma.length ? doIdioma : vozes;
 
-    .brand-text h1 span {
-      color: #38bdf8;
-    }
+    const pistasFemininas = ["female", "mulher", "maria", "francisca", "luciana", "vitoria", "vitória", "thalita", "camila", "google português"];
+    const pistasMasculinas = ["male", "homem", "daniel", "antonio", "antônio", "ricardo", "felipe", "fabio", "fábio"];
+    const pistas = generoAlvo === "female" ? pistasFemininas : pistasMasculinas;
 
-    .brand-text p {
-      font-size: 12px;
-      color: #94a3b8;
-    }
+    return pool.find((v) => pistas.some((p) => v.name.toLowerCase().includes(p))) || pool[0] || null;
+  }
 
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
+  function tocarSomSalto() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(360, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(920, ctx.currentTime + 0.16);
+      gain.gain.setValueAtTime(0.07, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.21);
+    } catch (_) {}
+  }
 
-    .credits-pill {
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      padding: 8px 14px;
-      border-radius: 999px;
-      font-size: 13px;
-      color: #cbd5e1;
-    }
+  /* ========================================================================
+     CAMINHADA LIVRE PELO SITE + DESVIO DO MOVIMENTO DO MOUSE
+     ======================================================================== */
+  document.addEventListener("mousemove", (ev) => {
+    const mx = ev.clientX;
+    const my = ev.clientY;
 
-    .credits-pill strong {
-      color: #38bdf8;
-    }
+    if (state.ultimoMouseX !== null && state.ultimoMouseY !== null) {
+      const dx = mx - state.ultimoMouseX;
+      const dy = my - state.ultimoMouseY;
 
-    .pro-btn {
-      background: linear-gradient(135deg, #f59e0b, #d97706);
-      color: #0b0f17;
-      border: none;
-      padding: 8px 16px;
-      border-radius: 999px;
-      font-weight: 700;
-      font-size: 13px;
-      cursor: pointer;
-      transition: transform 0.15s, opacity 0.15s;
-    }
-
-    .pro-btn:hover {
-      opacity: 0.92;
-      transform: translateY(-1px);
-    }
-
-    .pro-btn.active {
-      background: linear-gradient(135deg, #10b981, #059669);
-      color: #fff;
-    }
-
-    main {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 380px 1fr;
-      gap: 20px;
-      padding: 20px 28px;
-    }
-
-    @media (max-width: 960px) {
-      main {
-        grid-template-columns: 1fr;
+      // Se o mouse esta se movendo, joga a evasao para o lado oposto
+      if (Math.hypot(dx, dy) > 1.5) {
+        state.evasaoX = Math.max(-7.5, Math.min(7.5, state.evasaoX - dx * 0.22));
+        state.evasaoY = Math.max(-7.5, Math.min(7.5, state.evasaoY - dy * 0.22));
       }
     }
 
-    .sidebar {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .panel {
-      background: #111827;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 16px;
-      padding: 20px;
-    }
-
-    .panel h2 {
-      font-size: 16px;
-      color: #fff;
-      margin-bottom: 6px;
-    }
-
-    .panel .subtitle {
-      font-size: 13px;
-      color: #94a3b8;
-      margin-bottom: 14px;
-    }
-
-    textarea {
-      width: 100%;
-      min-height: 115px;
-      background: #0b0f17;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 12px;
-      padding: 14px;
-      color: #f8fafc;
-      font-size: 14px;
-      line-height: 1.5;
-      resize: vertical;
-      outline: none;
-      margin-bottom: 10px;
-    }
-
-    textarea:focus {
-      border-color: #38bdf8;
-    }
-
-    .mic-btn {
-      width: 100%;
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      background: rgba(56, 189, 248, 0.12);
-      color: #7dd3fc;
-      font-weight: 600;
-      font-size: 13px;
-      cursor: pointer;
-      margin-bottom: 12px;
-      transition: background 0.15s, border-color 0.15s;
-    }
-
-    .mic-btn:hover {
-      background: rgba(56, 189, 248, 0.2);
-    }
-
-    .mic-btn.recording {
-      background: rgba(239, 68, 68, 0.22);
-      border-color: #ef4444;
-      color: #fca5a5;
-    }
-
-    .create-btn {
-      width: 100%;
-      padding: 13px;
-      border: none;
-      border-radius: 12px;
-      background: linear-gradient(135deg, #0ea5e9, #4f46e5);
-      color: #fff;
-      font-size: 15px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: opacity 0.15s, transform 0.15s;
-    }
-
-    .create-btn:hover:not(:disabled) {
-      opacity: 0.94;
-      transform: translateY(-1px);
-    }
-
-    .create-btn:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-
-    .presets-label {
-      font-size: 12px;
-      color: #94a3b8;
-      margin: 16px 0 10px;
-    }
-
-    .presets {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .preset-chip {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      color: #cbd5e1;
-      padding: 7px 12px;
-      border-radius: 8px;
-      font-size: 12px;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-    }
-
-    .preset-chip:hover {
-      background: rgba(56, 189, 248, 0.15);
-      border-color: #38bdf8;
-      color: #fff;
-    }
-
-    .last-command-box {
-      background: #0b0f17;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 12px;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .last-command-meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 11px;
-      color: #94a3b8;
-      gap: 8px;
-    }
-
-    .last-command-text {
-      font-size: 12px;
-      color: #e2e8f0;
-      line-height: 1.45;
-      word-break: break-word;
-    }
-
-    .last-command-actions {
-      display: flex;
-      gap: 8px;
-      justify-content: flex-end;
-    }
-
-    .mini-action-btn {
-      background: rgba(255, 255, 255, 0.07);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      color: #cbd5e1;
-      border-radius: 7px;
-      padding: 4px 9px;
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .mini-action-btn:hover {
-      border-color: #38bdf8;
-      color: #fff;
-    }
-
-    .status-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 13px;
-      color: #94a3b8;
-    }
-
-    .status-value {
-      color: #34d399;
-      font-weight: 600;
-    }
-
-    .stage-container {
-      background: #111827;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 16px;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      min-height: 540px;
-      transition: all 0.2s ease;
-    }
-
-    .stage-container.maximized {
-      position: fixed;
-      inset: 12px;
-      z-index: 9999;
-      min-height: auto;
-      border-radius: 14px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
-    }
-
-    .stage-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 12px 18px;
-      background: #0f1522;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .stage-title-group {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .dots {
-      display: flex;
-      gap: 6px;
-    }
-
-    .dot {
-      width: 11px;
-      height: 11px;
-      border-radius: 50%;
-    }
-
-    .dot.red { background: #ef4444; }
-    .dot.yellow { background: #f59e0b; }
-    .dot.green { background: #10b981; }
-
-    .stage-title {
-      font-size: 13px;
-      color: #94a3b8;
-      font-weight: 500;
-    }
-
-    .stage-controls {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .stage-btn {
-      padding: 6px 12px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(255, 255, 255, 0.07);
-      color: #f8fafc;
-      cursor: pointer;
-      font-size: 12px;
-      font-weight: 600;
-      transition: background 0.15s, border-color 0.15s;
-    }
-
-    .stage-btn:hover {
-      background: rgba(56, 189, 248, 0.18);
-      border-color: #38bdf8;
-    }
-
-    .stage-btn.active-mode {
-      background: rgba(56, 189, 248, 0.24);
-      border-color: #38bdf8;
-      color: #7dd3fc;
-    }
-
-    .multiplayer-bar {
-      display: none;
-      flex-direction: column;
-      gap: 10px;
-      padding: 12px 18px;
-      background: #0c121e;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .multiplayer-bar.active {
-      display: flex;
-    }
-
-    .room-top-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .room-badge {
-      font-size: 12px;
-      color: #cbd5e1;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .room-code {
-      background: rgba(56, 189, 248, 0.15);
-      border: 1px solid rgba(56, 189, 248, 0.4);
-      color: #7dd3fc;
-      padding: 2px 8px;
-      border-radius: 6px;
-      font-weight: 700;
-      font-family: monospace;
-    }
-
-    .invite-box {
-      display: flex;
-      gap: 6px;
-      align-items: center;
-      flex: 1;
-      max-width: 440px;
-    }
-
-    .invite-input {
-      flex: 1;
-      background: #070a10;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 7px;
-      padding: 5px 10px;
-      color: #94a3b8;
-      font-size: 12px;
-      outline: none;
-    }
-
-    .players-grid {
-      display: none;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-      gap: 8px;
-    }
-
-    .players-grid.visible {
-      display: grid;
-    }
-
-    .player-card {
-      background: #111827;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-left: 4px solid var(--p-color, #38bdf8);
-      border-radius: 10px;
-      padding: 8px 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .player-card-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 12px;
-      font-weight: 700;
-      color: #fff;
-    }
-
-    .player-theme-tag {
-      font-size: 10px;
-      padding: 2px 6px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.07);
-      color: var(--p-color, #38bdf8);
-    }
-
-    .player-stage-info {
-      font-size: 11px;
-      color: #cbd5e1;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .stage-stepper {
-      display: inline-flex;
-      gap: 4px;
-    }
-
-    .mini-step-btn {
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      color: #fff;
-      border-radius: 5px;
-      padding: 1px 6px;
-      font-size: 11px;
-      cursor: pointer;
-    }
-
-    .mini-step-btn:hover {
-      background: rgba(255, 255, 255, 0.18);
-    }
-
-    #palcoJogo {
-      position: relative;
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #090d14;
-      width: 100%;
-      height: 100%;
-    }
-
-    #palcoJogo:fullscreen,
-    #frameJogo:fullscreen {
-      width: 100vw;
-      height: 100vh;
-      background: #090d14;
-    }
-
-    #palcoJogo:fullscreen #frameJogo {
-      width: 100%;
-      height: 100%;
-    }
-
-    #frameJogo {
-      width: 100%;
-      height: 100%;
-      min-height: 480px;
-      border: none;
-      display: none;
-      background: #090d14;
-    }
-
-    #imagemGerada {
-      max-width: 100%;
-      max-height: 75vh;
-      border-radius: 12px;
-      display: none;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-    }
-
-    .placeholder-state {
-      text-align: center;
-      padding: 32px;
-      color: #64748b;
-    }
-
-    .placeholder-state h3 {
-      color: #cbd5e1;
-      font-size: 16px;
-      margin-bottom: 6px;
-    }
-
-    .placeholder-state p {
-      font-size: 13px;
-    }
-
-    .loader-overlay {
-      position: absolute;
-      inset: 0;
-      background: rgba(9, 13, 20, 0.9);
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      z-index: 10;
-    }
-
-    .spinner {
-      width: 36px;
-      height: 36px;
-      border: 3px solid rgba(56, 189, 248, 0.25);
-      border-top-color: #38bdf8;
-      border-radius: 50%;
-      animation: spin 0.85s linear infinite;
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    .loader-overlay p {
-      color: #38bdf8;
-      font-weight: 600;
-      font-size: 15px;
-    }
-
-    .loader-overlay span {
-      color: #94a3b8;
-      font-size: 12px;
-    }
-  </style>
-</head>
-<body>
-  <header>
-    <div class="brand">
-      <div class="logo-badge">N</div>
-      <div class="brand-text">
-        <h1>Núcleo <span>IA</span></h1>
-        <p>Estúdio de Criação Instantânea</p>
-      </div>
-    </div>
-
-    <div class="header-actions">
-      <div class="credits-pill">Créditos hoje: <strong id="creditosTexto">5/5</strong></div>
-      <button id="btnModoPro" class="pro-btn" type="button" onclick="alternarModoPro()">
-        Ativar Modo Pro (Demo)
-      </button>
-    </div>
-  </header>
-
-  <main>
-    <section class="sidebar">
-      <div class="panel">
-        <h2>O que vamos criar agora?</h2>
-        <p class="subtitle">Peça um jogo completo, um aplicativo útil ou uma imagem.</p>
-
-        <textarea id="campoPrompt" placeholder="Ex.: Crie um jogo clássico estilo Boxman com 3 fases...">Crie um jogo clássico estilo Boxman / Sokoban em pixel art retro com vista superior: paredes de tijolos avermelhados, chão de tábuas de madeira escura, 8 caixas de madeira com travessa diagonal, 8 alvos circulares brancos no chão, personagem de macacão azul e cabelo laranja no centro, e botão Voltar Jogada (Ctrl+Z ou Z).</textarea>
-
-        <button id="btnMicrofone" class="mic-btn" type="button" onclick="alternarMicrofone()">
-          🎤 Falar Comando
-        </button>
-
-        <button id="btnCriar" class="create-btn" type="button" onclick="gerarCriacao()">
-          Criar Agora
-        </button>
-
-        <div class="presets-label">Testar com 1 clique:</div>
-        <div class="presets">
-          <button class="preset-chip" type="button" onclick="usarPreset('boxman')">Jogo Boxman</button>
-          <button class="preset-chip" type="button" onclick="usarPreset('nave')">Nave Espacial</button>
-          <button class="preset-chip" type="button" onclick="usarPreset('financeiro')">App Financeiro</button>
-          <button class="preset-chip" type="button" onclick="usarPreset('imagem')">Imagem Robô 3D</button>
+    state.ultimoMouseX = mx;
+    state.ultimoMouseY = my;
+
+    // Afastamento extra se o cursor se aproximar do Lumen enquanto visivel
+    const root = document.getElementById("lumen-root");
+    if (!root || state.etapaOnboarding !== "concluido") return;
+
+    const r = root.getBoundingClientRect();
+    const centroX = r.left + r.width / 2;
+    const centroY = r.top + r.height / 2;
+    const distX = centroX - mx;
+    const distY = centroY - my;
+    const dist = Math.hypot(distX, distY);
+
+    if (dist < 185 && dist > 1) {
+      if (!state.caminhandoNaTela && state.perfil.configurado) {
+        iniciarCaminhadaConversa(10000);
+      }
+      const forca = ((185 - dist) / 185) * 4.2;
+      state.evasaoX += (distX / dist) * forca;
+      state.evasaoY += (distY / dist) * forca;
+    }
+  });
+
+  function aplicarPosicaoCaminhada() {
+    const root = document.getElementById("lumen-root");
+    if (!root) return;
+    root.style.transform = `translate3d(${Math.round(state.posX)}px, ${Math.round(state.posY)}px, 0)`;
+  }
+
+  function iniciarCaminhadaConversa(duracaoMs = 14000) {
+    const root = document.getElementById("lumen-root");
+    if (!root) return;
+
+    if (!state.caminhandoNaTela) {
+      const alvoX = -(Math.max(120, window.innerWidth * 0.35));
+      const alvoY = -(Math.max(90, window.innerHeight * 0.28));
+      state.posX = alvoX;
+      state.posY = alvoY;
+      state.velX = (Math.random() > 0.5 ? 1 : -1) * 1.35;
+      state.velY = (Math.random() > 0.5 ? 1 : -1) * 0.9;
+      state.evasaoX = 0;
+      state.evasaoY = 0;
+      state.caminhandoNaTela = true;
+      root.classList.add("caminhando");
+      aplicarPosicaoCaminhada();
+    }
+
+    const passoAnimacao = () => {
+      if (!state.caminhandoNaTela) return;
+      const r = root.getBoundingClientRect();
+      const largura = r.width || 325;
+      const altura = r.height || 180;
+
+      const minX = -(window.innerWidth - largura - 24);
+      const maxX = 0;
+      const minY = -(window.innerHeight - altura - 24);
+      const maxY = 0;
+
+      const vxTotal = state.velX + state.evasaoX;
+      const vyTotal = state.velY + state.evasaoY;
+
+      state.posX += vxTotal;
+      state.posY += vyTotal;
+
+      // Decaimento suave da impulsao de evasao
+      state.evasaoX *= 0.88;
+      state.evasaoY *= 0.88;
+
+      if (state.posX <= minX) {
+        state.posX = minX;
+        state.velX = Math.abs(state.velX);
+        state.evasaoX = Math.abs(state.evasaoX) * 0.5;
+      } else if (state.posX >= maxX) {
+        state.posX = maxX;
+        state.velX = -Math.abs(state.velX);
+        state.evasaoX = -Math.abs(state.evasaoX) * 0.5;
+      }
+
+      if (state.posY <= minY) {
+        state.posY = minY;
+        state.velY = Math.abs(state.velY);
+        state.evasaoY = Math.abs(state.evasaoY) * 0.5;
+      } else if (state.posY >= maxY) {
+        state.posY = maxY;
+        state.velY = -Math.abs(state.velY);
+        state.evasaoY = -Math.abs(state.evasaoY) * 0.5;
+      }
+
+      aplicarPosicaoCaminhada();
+      state.rafCaminhada = requestAnimationFrame(passoAnimacao);
+    };
+
+    cancelAnimationFrame(state.rafCaminhada);
+    state.rafCaminhada = requestAnimationFrame(passoAnimacao);
+
+    clearInterval(state.timerPasso);
+    state.timerPasso = setInterval(() => {
+      if (!state.caminhandoNaTela) return;
+      state.velX = (Math.random() > 0.5 ? 1 : -1) * (1.05 + Math.random() * 0.55);
+      state.velY = (Math.random() > 0.5 ? 1 : -1) * (0.7 + Math.random() * 0.45);
+    }, 2600);
+
+    clearTimeout(state.timerAutoMinimizar);
+    state.timerAutoMinimizar = setTimeout(() => {
+      if (!state.falando) {
+        encerrarCaminhadaEMinimizar();
+      }
+    }, duracaoMs);
+  }
+
+  function encerrarCaminhadaEMinimizar() {
+    state.caminhandoNaTela = false;
+    state.evasaoX = 0;
+    state.evasaoY = 0;
+    cancelAnimationFrame(state.rafCaminhada);
+    clearInterval(state.timerPasso);
+
+    const root = document.getElementById("lumen-root");
+    if (root) {
+      root.classList.remove("caminhando");
+      root.style.transform = "translate3d(0px, 0px, 0)";
+    }
+    state.posX = 0;
+    state.posY = 0;
+
+    if (state.perfil.configurado && state.etapaOnboarding === "concluido") {
+      state.minimizado = true;
+      renderizarEtapaOuCard();
+    }
+  }
+
+  function injetarEstilosEInterface() {
+    if (document.getElementById("lumen-root")) return;
+
+    const style = document.createElement("style");
+    style.textContent = `
+      #lumen-root {
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        z-index: 99999;
+        font-family: 'Segoe UI', system-ui, sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 10px;
+        will-change: transform;
+      }
+
+      #lumen-root.caminhando #lumen-card {
+        box-shadow: 0 22px 55px rgba(0, 0, 0, 0.85), 0 0 32px rgba(56, 189, 248, 0.45);
+        border-color: rgba(56, 189, 248, 0.8);
+      }
+
+      #lumen-eva-mini {
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        cursor: pointer;
+        user-select: none;
+        animation: evaFlutuar 3.2s ease-in-out infinite;
+        transition: transform 0.25s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.25s ease;
+        filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.65));
+      }
+
+      #lumen-eva-mini:hover {
+        transform: translateY(-4px) scale(1.06);
+      }
+
+      #lumen-eva-mini.visivel {
+        display: flex;
+      }
+
+      #lumen-eva-mini.discreto {
+        opacity: 0.62;
+        transform: scale(0.92);
+      }
+
+      .eva-cabeca {
+        width: 58px;
+        height: 44px;
+        background: linear-gradient(165deg, #ffffff 0%, #e2e8f0 68%, #cbd5e1 100%);
+        border-radius: 29px 29px 22px 22px;
+        border: 1px solid rgba(255, 255, 255, 0.9);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: inset 0 -4px 8px rgba(148, 163, 184, 0.35);
+      }
+
+      .eva-visor {
+        width: 44px;
+        height: 24px;
+        background: #070d18;
+        border-radius: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        border: 1px solid rgba(56, 189, 248, 0.35);
+      }
+
+      .eva-olho {
+        width: 10px;
+        height: 6px;
+        border-radius: 999px;
+        background: #38bdf8;
+        box-shadow: 0 0 10px #38bdf8, 0 0 18px rgba(56, 189, 248, 0.7);
+        transition: all 0.2s ease;
+      }
+
+      #lumen-eva-mini.ouvindo .eva-olho {
+        height: 8px;
+        background: #22d3ee;
+        box-shadow: 0 0 12px #22d3ee;
+      }
+
+      #lumen-eva-mini.falando .eva-olho,
+      #lumen-card.lumen-falando .eva-olho {
+        height: 9px;
+        border-radius: 50%;
+        background: #7dd3fc;
+        animation: evaOlhoPulsar 0.28s infinite alternate;
+      }
+
+      #lumen-eva-mini.discreto .eva-olho {
+        height: 2px;
+        width: 9px;
+        background: #94a3b8;
+        box-shadow: none;
+      }
+
+      @keyframes evaOlhoPulsar {
+        from { transform: scale(0.9); }
+        to { transform: scale(1.22); }
+      }
+
+      .eva-corpo-linha {
+        display: flex;
+        align-items: flex-start;
+        gap: 4px;
+        margin-top: 3px;
+      }
+
+      .eva-braco {
+        width: 7px;
+        height: 26px;
+        margin-top: 4px;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #f8fafc, #cbd5e1);
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+      }
+
+      .eva-braco.esq { transform: rotate(12deg); }
+      .eva-braco.dir { transform: rotate(-12deg); }
+
+      .eva-tronco {
+        width: 38px;
+        height: 44px;
+        background: linear-gradient(165deg, #ffffff 0%, #e2e8f0 70%, #cbd5e1 100%);
+        border-radius: 14px 14px 26px 26px;
+        border: 1px solid rgba(255, 255, 255, 0.85);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: inset 0 -5px 10px rgba(148, 163, 184, 0.35);
+      }
+
+      .eva-anel {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid rgba(56, 189, 248, 0.55);
+        background: rgba(14, 165, 233, 0.12);
+      }
+
+      @keyframes evaFlutuar {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-6px); }
+      }
+
+      #lumen-balao-convite {
+        width: 310px;
+        max-width: calc(100vw - 32px);
+        background: #0f172a;
+        border: 1px solid rgba(56, 189, 248, 0.6);
+        border-radius: 16px;
+        padding: 14px;
+        color: #f8fafc;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.78), 0 0 22px rgba(56, 189, 248, 0.25);
+        display: none;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      #lumen-balao-convite.visivel {
+        display: flex;
+      }
+
+      .lumen-balao-titulo {
+        font-size: 13px;
+        font-weight: 700;
+        color: #38bdf8;
+      }
+
+      .lumen-balao-texto {
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: #e2e8f0;
+      }
+
+      .lumen-balao-botoes {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      #lumen-card {
+        width: 325px;
+        max-width: calc(100vw - 32px);
+        background: rgba(11, 18, 32, 0.96);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        border-radius: 18px;
+        padding: 14px;
+        color: #e2e8f0;
+        box-shadow: 0 18px 45px rgba(0, 0, 0, 0.7), 0 0 24px rgba(56, 189, 248, 0.2);
+        backdrop-filter: blur(10px);
+        display: none;
+        flex-direction: column;
+        transform-origin: bottom right;
+        transition: box-shadow 0.35s ease, opacity 0.25s ease, border-color 0.25s ease;
+      }
+
+      #lumen-card.visivel {
+        display: flex;
+      }
+
+      #lumen-card.lumen-saltando {
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 38px rgba(56, 189, 248, 0.65);
+        border-color: #38bdf8;
+      }
+
+      #lumen-card.lumen-discreto {
+        opacity: 0.72;
+      }
+
+      .lumen-topo {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .lumen-identidade {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .lumen-mini-eva-badge {
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: linear-gradient(160deg, #ffffff, #cbd5e1);
+        border: 2px solid #7dd3fc;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+      }
+
+      .lumen-mini-eva-badge .eva-visor {
+        width: 28px;
+        height: 15px;
+        gap: 6px;
+      }
+
+      .lumen-mini-eva-badge .eva-olho {
+        width: 6px;
+        height: 4px;
+      }
+
+      .lumen-titulo strong {
+        display: block;
+        font-size: 14px;
+        color: #fff;
+      }
+
+      .lumen-titulo span {
+        font-size: 11px;
+        color: #7dd3fc;
+      }
+
+      .lumen-topo-btns {
+        display: flex;
+        gap: 5px;
+      }
+
+      .lumen-icon-btn {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        color: #cbd5e1;
+        border-radius: 8px;
+        padding: 5px 8px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+
+      .lumen-icon-btn:hover {
+        border-color: #38bdf8;
+        color: #fff;
+      }
+
+      .lumen-fala-box {
+        background: rgba(7, 11, 20, 0.85);
+        border-left: 3px solid #38bdf8;
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: #f1f5f9;
+        margin-bottom: 10px;
+        max-height: 125px;
+        overflow-y: auto;
+      }
+
+      .lumen-acoes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .lumen-btn {
+        flex: 1;
+        min-width: 92px;
+        padding: 7px 9px;
+        border-radius: 9px;
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        background: rgba(56, 189, 248, 0.14);
+        color: #e0f2fe;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .lumen-btn:hover {
+        background: rgba(56, 189, 248, 0.26);
+      }
+
+      .lumen-btn.ativo {
+        background: rgba(16, 185, 129, 0.24);
+        border-color: #10b981;
+        color: #a7f3d0;
+      }
+
+      .lumen-btn.alerta {
+        background: rgba(245, 158, 11, 0.2);
+        border-color: #f59e0b;
+        color: #fde68a;
+      }
+
+      .lumen-step-box {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+      }
+
+      .lumen-step-box input,
+      .lumen-step-box select {
+        background: #070b14;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 8px;
+        padding: 7px 9px;
+        color: #fff;
+        font-size: 12px;
+        outline: none;
+      }
+    `;
+    document.head.appendChild(style);
+
+    const root = document.createElement("div");
+    root.id = "lumen-root";
+    root.setAttribute("translate", "no");
+    root.innerHTML = `
+      <div id="lumen-balao-convite">
+        <div class="lumen-balao-titulo">✨ LÚMEN — Seu Amigo Assistente Pessoal</div>
+        <div class="lumen-balao-texto">
+          Quer configurar seu amigo assistente pessoal agora? Salvarei seu perfil neste navegador para adequar voz e respostas ao seu sexo e idade.
+        </div>
+        <div class="lumen-balao-botoes">
+          <button id="lumen-btn-sim-config" class="lumen-btn ativo" type="button">Sim, configurar</button>
+          <button id="lumen-btn-depois-config" class="lumen-btn" type="button">Depois</button>
         </div>
       </div>
 
-      <div class="panel">
-        <h2>Último Comando (Histórico Atual)</h2>
-        <p class="subtitle">Guarda apenas o último pedido; um novo comando apaga este.</p>
-        <div id="historicoUltimoComando" class="last-command-box">
-          <div class="last-command-meta">
-            <span>Nenhum comando ainda</span>
-            <span>--:--</span>
+      <div id="lumen-eva-mini" title="LÚMEN (estilo EVA) — Clique para chamar ou diga 'Lúmen'">
+        <div class="eva-cabeca">
+          <div class="eva-visor">
+            <span class="eva-olho"></span>
+            <span class="eva-olho"></span>
           </div>
-          <div class="last-command-text">Assim que você criar algo, o último comando aparecerá aqui.</div>
         </div>
-      </div>
-
-      <div class="panel status-bar">
-        <span>Motor ativo:</span>
-        <span id="motorAtivo" class="status-value">Multi-IA em Standby</span>
-      </div>
-    </section>
-
-    <section id="containerPalco" class="stage-container">
-      <div class="stage-header">
-        <div class="stage-title-group">
-          <div class="dots">
-            <span class="dot red"></span>
-            <span class="dot yellow"></span>
-            <span class="dot green"></span>
+        <div class="eva-corpo-linha">
+          <span class="eva-braco esq"></span>
+          <div class="eva-tronco">
+            <span class="eva-anel"></span>
           </div>
-          <span class="stage-title">Palco de Execução ao Vivo</span>
-        </div>
-
-        <div class="stage-controls">
-          <button id="btnMultijogador" class="stage-btn" type="button" onclick="alternarSalaMultiplayer()">
-            👥 Convidar Amigos (Até 4)
-          </button>
-          <button id="btnMaximizar" class="stage-btn" type="button" onclick="alternarMaximizarSite()">
-            ⤢ Maximizar
-          </button>
-          <button id="btnTelaCheia" class="stage-btn" type="button" onclick="alternarTelaCheia()">
-            ⛶ Tela Cheia
-          </button>
+          <span class="eva-braco dir"></span>
         </div>
       </div>
 
-      <div id="barraMultiplayer" class="multiplayer-bar">
-        <div class="room-top-row">
-          <div class="room-badge">
-            <span>Sala:</span>
-            <span id="codigoSala" class="room-code">----</span>
-            <span id="slotAtualTexto">Modo Solo (1 Jogador)</span>
+      <div id="lumen-card">
+        <div class="lumen-topo">
+          <div class="lumen-identidade">
+            <div class="lumen-mini-eva-badge">
+              <div class="eva-visor">
+                <span class="eva-olho"></span>
+                <span class="eva-olho"></span>
+              </div>
+            </div>
+            <div class="lumen-titulo">
+              <strong>LÚMEN</strong>
+              <span id="lumen-status-texto">Pronto</span>
+            </div>
           </div>
-
-          <div class="invite-box">
-            <input id="linkConvite" class="invite-input" type="text" readonly />
-            <button class="stage-btn" type="button" onclick="copiarLinkConvite()">
-              🔗 Copiar Convite
+          <div class="lumen-topo-btns">
+            <button id="lumen-btn-perfil" class="lumen-icon-btn" type="button" title="Reconfigurar perfil">
+              ⚙ Perfil
+            </button>
+            <button id="lumen-btn-minimizar" class="lumen-icon-btn" type="button" title="Minimizar para robô EVA">
+              —
             </button>
           </div>
         </div>
 
-        <div id="gridJogadores" class="players-grid"></div>
-      </div>
-
-      <div id="palcoJogo">
-        <div id="placeholderPalco" class="placeholder-state">
-          <h3>Seu jogo ou aplicativo aparecerá aqui</h3>
-          <p>Digite ou fale um comando ao lado e clique em <strong>Criar Agora</strong>.</p>
+        <div id="lumen-fala" class="lumen-fala-box">
+          Olá! Eu sou o LÚMEN. Chame "Lúmen" ou use os botões abaixo.
         </div>
 
-        <iframe id="frameJogo" allow="fullscreen"></iframe>
-        <img id="imagemGerada" alt="Imagem gerada pela Núcleo IA" />
+        <div id="lumen-step-container"></div>
 
-        <div id="loaderPalco" class="loader-overlay">
-          <div class="spinner"></div>
-          <p>A IA está construindo sua criação...</p>
-          <span>Isso leva cerca de 5 a 20 segundos.</span>
+        <div id="lumen-controles-principais" class="lumen-acoes">
+          <button id="lumen-btn-escuta" class="lumen-btn" type="button">🎙 Ativar Escuta</button>
+          <button id="lumen-btn-silencio" class="lumen-btn" type="button">🤫 Não se envolva</button>
         </div>
       </div>
-    </section>
-  </main>
+    `;
 
-  <script translate="no">
-    let modoAtual = "free";
-    let creditosRestantes = 5;
-    let maximizadoNoSite = false;
-    let salaAtiva = false;
-    let meuSlot = 1;
-    let codigoSalaAtual = "";
-    let canalSinc = null;
-    let reconhecimentoVoz = null;
-    let gravandoVoz = false;
-    let ultimoComandoRegistro = null;
+    document.body.appendChild(root);
 
-    const PERFIS_JOGADORES = [
-      { slot: 1, nome: "Jogador 1", personagem: "Robo Azul", cenarioCor: "Cenario Ciano", cor: "#38bdf8", fundo: "#082f49", fase: 1 },
-      { slot: 2, nome: "Jogador 2", personagem: "Explorador Ambar", cenarioCor: "Cenario Dourado", cor: "#f59e0b", fundo: "#451a03", fase: 1 },
-      { slot: 3, nome: "Jogador 3", personagem: "Guardiao Verde", cenarioCor: "Cenario Esmeralda", cor: "#10b981", fundo: "#064e3b", fase: 1 },
-      { slot: 4, nome: "Jogador 4", personagem: "Piloto Violeta", cenarioCor: "Cenario Ametista", cor: "#c084fc", fundo: "#3b0764", fase: 1 }
-    ];
+    document.getElementById("lumen-btn-sim-config").addEventListener("click", () => {
+      state.etapaOnboarding = "sexo";
+      state.minimizado = false;
+      renderizarEtapaOuCard();
+    });
 
-    let estadoJogadores = PERFIS_JOGADORES.map((p, idx) => ({
-      ...p,
-      conectado: idx === 0
-    }));
+    document.getElementById("lumen-btn-depois-config").addEventListener("click", adiarConviteTemporariamente);
 
-    const presets = {
-      boxman: "Crie um jogo clássico estilo Boxman / Sokoban em pixel art retro com vista superior: paredes de tijolos avermelhados, chão de tábuas de madeira escura, 8 caixas de madeira com travessa diagonal, 8 alvos circulares brancos no chão, personagem de macacão azul e cabelo laranja no centro, e botão Voltar Jogada (Ctrl+Z ou Z).",
-      nave: "Crie um jogo arcade de nave espacial retro com tiros laser, asteroides, ondas de inimigos, pontuação, vidas e botão Voltar Jogada (Ctrl+Z ou Z).",
-      financeiro: "Crie um aplicativo web de controle financeiro pessoal moderno em Português com receitas, despesas, saldo automático, gráfico visual e botão desfazer último lançamento (Ctrl+Z ou Z).",
-      imagem: "Um robô amigável educacional de 14cm estilo 3D moderno sobre uma mesa tecnológica iluminada"
-    };
+    document.getElementById("lumen-eva-mini").addEventListener("click", () => {
+      saltarNaTela();
+      iniciarCaminhadaConversa(14000);
+      falar(`Oi, ${state.perfil.nome}! Estou aqui com você.`);
+    });
 
-    function escapeHtml(texto) {
-      return String(texto)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+    document.getElementById("lumen-btn-minimizar").addEventListener("click", () => {
+      encerrarCaminhadaEMinimizar();
+    });
+
+    document.getElementById("lumen-btn-perfil").addEventListener("click", () => {
+      state.minimizado = false;
+      state.etapaOnboarding = state.etapaOnboarding === "sexo" || state.etapaOnboarding === "idade" ? "concluido" : "sexo";
+      renderizarEtapaOuCard();
+    });
+
+    document.getElementById("lumen-btn-escuta").addEventListener("click", alternarEscutaContinua);
+    document.getElementById("lumen-btn-silencio").addEventListener("click", () => {
+      alternarModoNaoSeEnvolva(!state.naoSeEnvolva);
+    });
+
+    let adiado = false;
+    try {
+      adiado = localStorage.getItem(STORAGE_KEY_ADIADO) === "1";
+    } catch (_) {}
+
+    if (!state.perfil.configurado && !adiado) {
+      state.etapaOnboarding = "convite";
+      state.minimizado = false;
+    } else {
+      state.etapaOnboarding = "concluido";
+      state.minimizado = true;
     }
 
-    function renderizarUltimoComando() {
-      const box = document.getElementById("historicoUltimoComando");
-      if (!box) return;
+    renderizarEtapaOuCard();
+  }
 
-      if (!ultimoComandoRegistro) {
-        box.innerHTML = `
-          <div class="last-command-meta">
-            <span>Nenhum comando ainda</span>
-            <span>--:--</span>
-          </div>
-          <div class="last-command-text">Assim que você criar algo, o último comando aparecerá aqui.</div>
-        `;
-        return;
-      }
+  function renderizarEtapaOuCard() {
+    const balao = document.getElementById("lumen-balao-convite");
+    const miniEva = document.getElementById("lumen-eva-mini");
+    const card = document.getElementById("lumen-card");
+    const stepBox = document.getElementById("lumen-step-container");
+    const falaBox = document.getElementById("lumen-fala");
 
-      box.innerHTML = `
-        <div class="last-command-meta">
-          <span>${escapeHtml(ultimoComandoRegistro.motor)}</span>
-          <span>${escapeHtml(ultimoComandoRegistro.hora)}</span>
-        </div>
-        <div class="last-command-text">${escapeHtml(ultimoComandoRegistro.comando)}</div>
-        <div class="last-command-actions">
-          <button class="mini-action-btn" type="button" onclick="reutilizarUltimoComando()">↩ Usar Novamente</button>
-          <button class="mini-action-btn" type="button" onclick="limparUltimoComando()">🗑 Limpar</button>
+    if (!balao || !miniEva || !card || !stepBox) return;
+
+    if (state.etapaOnboarding === "convite") {
+      balao.classList.add("visivel");
+      miniEva.classList.remove("visivel");
+      card.classList.remove("visivel");
+      return;
+    }
+
+    balao.classList.remove("visivel");
+    atualizarBadgePerfil();
+
+    if (state.minimizado && state.etapaOnboarding === "concluido") {
+      miniEva.classList.add("visivel");
+      card.classList.remove("visivel");
+      return;
+    }
+
+    miniEva.classList.remove("visivel");
+    card.classList.add("visivel");
+
+    if (state.etapaOnboarding === "sexo") {
+      if (falaBox) falaBox.textContent = "Passo 1 de 2: Qual é o sexo do operador para eu ajustar a voz e o tratamento?";
+      stepBox.innerHTML = `
+        <div class="lumen-step-box">
+          <input id="lumen-draft-nome" type="text" placeholder="Seu nome (opcional)" value="${state.perfil.nome === "Operador" ? "" : state.perfil.nome}" />
+          <select id="lumen-draft-sexo">
+            <option value="masculino" ${state.perfil.sexo === "masculino" ? "selected" : ""}>Masculino</option>
+            <option value="feminino" ${state.perfil.sexo === "feminino" ? "selected" : ""}>Feminino</option>
+          </select>
+          <button id="lumen-avancar-idade" class="lumen-btn ativo" type="button">Próximo: Idade →</button>
         </div>
       `;
-    }
-
-    function salvarUnicoUltimoComando(comando, motor) {
-      const agora = new Date();
-      const hora = agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-      ultimoComandoRegistro = { comando, motor, hora };
-      renderizarUltimoComando();
-    }
-
-    function limparUltimoComando() {
-      ultimoComandoRegistro = null;
-      renderizarUltimoComando();
-    }
-
-    function reutilizarUltimoComando() {
-      if (!ultimoComandoRegistro) return;
-      const campo = document.getElementById("campoPrompt");
-      if (campo) {
-        campo.value = ultimoComandoRegistro.comando;
-        campo.focus();
-      }
-    }
-
-    function usarPreset(chave) {
-      const campo = document.getElementById("campoPrompt");
-      if (campo && presets[chave]) {
-        campo.value = presets[chave];
-      }
-    }
-
-    function alternarMicrofone() {
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      const botao = document.getElementById("btnMicrofone");
-      const campo = document.getElementById("campoPrompt");
-
-      if (!SpeechRecognition) {
-        alert("Seu navegador não suporta reconhecimento de voz. Digite seu comando normalmente.");
-        return;
-      }
-
-      if (gravandoVoz && reconhecimentoVoz) {
-        reconhecimentoVoz.stop();
-        return;
-      }
-
-      reconhecimentoVoz = new SpeechRecognition();
-      reconhecimentoVoz.lang = "pt-BR";
-      reconhecimentoVoz.interimResults = true;
-      reconhecimentoVoz.continuous = false;
-
-      const textoAnterior = campo.value.trim();
-
-      reconhecimentoVoz.onstart = () => {
-        gravandoVoz = true;
-        botao.textContent = "🔴 Ouvindo... (clique para parar)";
-        botao.classList.add("recording");
-      };
-
-      reconhecimentoVoz.onresult = (evento) => {
-        let transcricao = "";
-        for (let i = evento.resultIndex; i < evento.results.length; i++) {
-          transcricao += evento.results[i][0].transcript;
-        }
-        campo.value = textoAnterior ? `${textoAnterior} ${transcricao}` : transcricao;
-      };
-
-      reconhecimentoVoz.onerror = (evento) => {
-        console.warn("Erro no microfone:", evento.error);
-        if (evento.error === "not-allowed") {
-          alert("Permissão de microfone bloqueada. Libere o microfone na barra de endereço do navegador.");
-        }
-      };
-
-      reconhecimentoVoz.onend = () => {
-        gravandoVoz = false;
-        botao.textContent = "🎤 Falar Comando";
-        botao.classList.remove("recording");
-      };
-
-      reconhecimentoVoz.start();
-    }
-
-    function alternarModoPro() {
-      const btn = document.getElementById("btnModoPro");
-      if (modoAtual === "free") {
-        modoAtual = "pro";
-        btn.textContent = "Modo Pro Ativo ✓";
-        btn.classList.add("active");
-      } else {
-        modoAtual = "free";
-        btn.textContent = "Ativar Modo Pro (Demo)";
-        btn.classList.remove("active");
-      }
-    }
-
-    function gerarCodigoSala() {
-      return Math.random().toString(36).substring(2, 8).toUpperCase();
-    }
-
-    function montarUrlConvite(codigo) {
-      const url = new URL(window.location.href);
-      url.searchParams.set("sala", codigo);
-      return url.toString();
-    }
-
-    function obterJogadoresAtivos() {
-      return estadoJogadores.filter(j => j.conectado);
-    }
-
-    function renderizarJogadores() {
-      const grid = document.getElementById("gridJogadores");
-      const slotTexto = document.getElementById("slotAtualTexto");
-      if (!grid) return;
-
-      const ativos = obterJogadoresAtivos();
-      const perfilAtual = estadoJogadores.find(j => j.slot === meuSlot) || estadoJogadores[0];
-
-      if (ativos.length <= 1) {
-        grid.classList.remove("visible");
-        grid.innerHTML = "";
-        if (slotTexto) {
-          slotTexto.textContent = "Modo Solo (1 Jogador) — envie o link para até 3 amigos";
-        }
-        return;
-      }
-
-      grid.classList.add("visible");
-      if (slotTexto) {
-        slotTexto.textContent = `Grupo de ${ativos.length} jogadores • Você: ${perfilAtual.nome}`;
-      }
-
-      grid.innerHTML = ativos.map(j => `
-        <div class="player-card" style="--p-color: ${j.cor}; background: ${j.fundo}55;">
-          <div class="player-card-head">
-            <span>${j.nome} ${j.slot === meuSlot ? "(Você)" : "• Online"}</span>
-            <span class="player-theme-tag">${j.personagem}</span>
-          </div>
-          <div class="player-stage-info">
-            <span>${j.cenarioCor} • <strong>Fase ${j.fase}</strong></span>
-            <span class="stage-stepper">
-              <button class="mini-step-btn" type="button" onclick="ajustarFaseJogador(${j.slot}, -1)">-</button>
-              <button class="mini-step-btn" type="button" onclick="ajustarFaseJogador(${j.slot}, 1)">+</button>
-            </span>
-          </div>
-        </div>
-      `).join("");
-    }
-
-    function ajustarFaseJogador(slot, delta) {
-      estadoJogadores = estadoJogadores.map(j => {
-        if (j.slot === slot) {
-          j.conectado = true;
-          j.fase = Math.max(1, j.fase + delta);
-        }
-        return j;
+      document.getElementById("lumen-avancar-idade").addEventListener("click", () => {
+        const nomeInput = document.getElementById("lumen-draft-nome");
+        const sexoSelect = document.getElementById("lumen-draft-sexo");
+        state.rascunhoPerfil.nome = nomeInput ? nomeInput.value.trim() || "Operador" : "Operador";
+        state.rascunhoPerfil.sexo = sexoSelect ? sexoSelect.value : "masculino";
+        state.etapaOnboarding = "idade";
+        renderizarEtapaOuCard();
       });
-      renderizarJogadores();
-      if (canalSinc) {
-        canalSinc.postMessage({ tipo: "ATUALIZAR_JOGADORES", estadoJogadores });
-      }
-      notificarIframeJogadores();
+      return;
     }
 
-    function notificarIframeJogadores() {
-      const frame = document.getElementById("frameJogo");
-      const ativos = obterJogadoresAtivos();
-      if (frame && frame.contentWindow) {
-        frame.contentWindow.postMessage({
-          tipo: "NUCLEO_MULTIPLAYER_4P",
-          meuSlot,
-          jogadoresAtivos: ativos
-        }, "*");
-      }
+    if (state.etapaOnboarding === "idade") {
+      const idadeAtualSugerida = calcularIdadeAtual();
+      if (falaBox) falaBox.textContent = "Passo 2 de 2: Qual é a sua idade? Salvarei neste navegador e depois vou me minimizar como EVA em escuta.";
+      stepBox.innerHTML = `
+        <div class="lumen-step-box">
+          <input id="lumen-draft-idade" type="number" min="3" max="110" placeholder="Idade atual (ex: 38 ou 10)" value="${idadeAtualSugerida}" />
+          <button id="lumen-concluir-perfil" class="lumen-btn ativo" type="button">Salvar e Minimizar</button>
+        </div>
+      `;
+      document.getElementById("lumen-concluir-perfil").addEventListener("click", () => {
+        const idadeVal = Number(document.getElementById("lumen-draft-idade").value) || 25;
+        const anoNascimento = new Date().getFullYear() - Math.max(3, Math.min(110, idadeVal));
+        salvarPerfilCompleto({
+          nome: state.rascunhoPerfil.nome,
+          sexo: state.rascunhoPerfil.sexo,
+          anoNascimento
+        });
+        saltarNaTela();
+        falar(`Pronto, ${state.perfil.nome}! Perfil salvo para ${calcularIdadeAtual()} anos. Estou em escuta contínua.`);
+      });
+      return;
     }
 
-    function iniciarCanalSinc(codigo) {
-      if (canalSinc) {
-        canalSinc.close();
-      }
-      canalSinc = new BroadcastChannel("nucleo_ia_sala_" + codigo);
-      canalSinc.onmessage = (ev) => {
-        if (ev.data?.tipo === "ATUALIZAR_JOGADORES") {
-          estadoJogadores = ev.data.estadoJogadores;
-          renderizarJogadores();
-          notificarIframeJogadores();
-        }
-      };
+    stepBox.innerHTML = "";
+  }
+
+  function atualizarBadgePerfil() {
+    const statusEl = document.getElementById("lumen-status-texto");
+    const miniEva = document.getElementById("lumen-eva-mini");
+    const idade = calcularIdadeAtual();
+    const modo = state.naoSeEnvolva ? "Discreto" : state.escutaAtiva ? "Ouvindo" : "Pronto";
+
+    if (statusEl) {
+      statusEl.textContent = `${modo} • ${state.perfil.nome} (${idade}a)`;
+    }
+    if (miniEva) {
+      miniEva.classList.toggle("ouvindo", state.escutaAtiva && !state.naoSeEnvolva);
+      miniEva.classList.toggle("discreto", state.naoSeEnvolva);
+      miniEva.title = `LÚMEN (${modo}) — ${state.perfil.nome}, ${idade} anos. Clique para chamar.`;
+    }
+  }
+
+  function saltarNaTela() {
+    state.minimizado = false;
+    renderizarEtapaOuCard();
+    const card = document.getElementById("lumen-card");
+    if (!card) return;
+    tocarSomSalto();
+    card.classList.remove("lumen-discreto");
+    card.classList.add("lumen-saltando");
+    setTimeout(() => card.classList.remove("lumen-saltando"), 1400);
+    iniciarCaminhadaConversa(14000);
+  }
+
+  function falar(texto, langPrefix = "pt") {
+    const falaBox = document.getElementById("lumen-fala");
+    const card = document.getElementById("lumen-card");
+    const miniEva = document.getElementById("lumen-eva-mini");
+    if (falaBox) falaBox.textContent = texto;
+
+    if (!state.caminhandoNaTela && state.perfil.configurado && state.etapaOnboarding === "concluido") {
+      iniciarCaminhadaConversa(12000);
     }
 
-    function ativarSalaComCodigo(codigo, slotEscolhido = null) {
-      if (!navigator.onLine) return;
+    if (!("speechSynthesis" in window)) {
+      iniciarCaminhadaConversa(8000);
+      return;
+    }
+    window.speechSynthesis.cancel();
 
-      salaAtiva = true;
-      codigoSalaAtual = codigo || gerarCodigoSala();
+    const cfg = obterConfigVozEPostura();
+    const utter = new SpeechSynthesisUtterance(texto);
+    const vozEscolhida = selecionarMelhorVoz(cfg.generoVozAlvo, langPrefix);
+    if (vozEscolhida) utter.voice = vozEscolhida;
 
-      if (slotEscolhido) {
-        meuSlot = Math.min(4, Math.max(1, Number(slotEscolhido)));
-      } else {
-        const vagaLivre = estadoJogadores.find(j => j.slot > 1 && !j.conectado);
-        meuSlot = vagaLivre ? vagaLivre.slot : 1;
-      }
+    utter.lang = langPrefix === "pt" ? "pt-BR" : langPrefix;
+    utter.pitch = cfg.pitch;
+    utter.rate = cfg.rate;
 
-      estadoJogadores = estadoJogadores.map(j => ({
-        ...j,
-        conectado: j.slot === 1 || j.slot === meuSlot ? true : j.conectado
-      }));
+    utter.onstart = () => {
+      state.falando = true;
+      clearTimeout(state.timerAutoMinimizar);
+      if (card) card.classList.add("lumen-falando");
+      if (miniEva) miniEva.classList.add("falando");
+    };
 
-      const barra = document.getElementById("barraMultiplayer");
-      const codEl = document.getElementById("codigoSala");
-      const linkEl = document.getElementById("linkConvite");
-      const btnMulti = document.getElementById("btnMultijogador");
+    utter.onend = utter.onerror = () => {
+      state.falando = false;
+      if (card) card.classList.remove("lumen-falando");
+      if (miniEva) miniEva.classList.remove("falando");
+      iniciarCaminhadaConversa(9000);
+    };
 
-      if (barra) barra.classList.add("active");
-      if (codEl) codEl.textContent = codigoSalaAtual;
-      if (linkEl) linkEl.value = montarUrlConvite(codigoSalaAtual);
-      if (btnMulti) btnMulti.classList.add("active-mode");
+    window.speechSynthesis.speak(utter);
+  }
 
-      iniciarCanalSinc(codigoSalaAtual);
-      renderizarJogadores();
-      if (canalSinc) {
-        canalSinc.postMessage({ tipo: "ATUALIZAR_JOGADORES", estadoJogadores });
-      }
+  function alternarModoNaoSeEnvolva(ativar) {
+    state.naoSeEnvolva = ativar;
+    const card = document.getElementById("lumen-card");
+    const btn = document.getElementById("lumen-btn-silencio");
+    if (card) card.classList.toggle("lumen-discreto", ativar);
+    if (btn) {
+      btn.classList.toggle("alerta", ativar);
+      btn.textContent = ativar ? "👂 Pode falar agora" : "🤫 Não se envolva";
+    }
+    atualizarBadgePerfil();
+
+    if (ativar) {
+      falar("Entendido. Não vou me envolver na conversa e trarei sugestões quando encerrarem.");
+      clearTimeout(state.timerAutoMinimizar);
+      state.timerAutoMinimizar = setTimeout(() => encerrarCaminhadaEMinimizar(), 3500);
+    } else {
+      saltarNaTela();
+      gerarSugestaoPosConversa();
+    }
+  }
+
+  async function gerarSugestaoPosConversa() {
+    if (!state.contextoConversa.length) {
+      falar("Estou de volta e atento. Como posso ajudar?");
+      return;
+    }
+    const resumo = state.contextoConversa.slice(-6).join(" | ");
+    state.contextoConversa = [];
+    await responderComIA(
+      `A conversa humana terminou. Dê 2 sugestões práticas e diretas sobre: "${resumo}".`,
+      true
+    );
+  }
+
+  async function processarFalaCapturada(frase) {
+    const limpa = frase.trim();
+    if (!limpa) return;
+
+    const lower = limpa.toLowerCase();
+    const chamouLumen = lower.includes("lúmen") || lower.includes("lumen");
+
+    if (chamouLumen && (lower.includes("não se envolva") || lower.includes("nao se envolva") || lower.includes("fica quieto"))) {
+      alternarModoNaoSeEnvolva(true);
+      return;
     }
 
-    function alternarSalaMultiplayer() {
-      if (!navigator.onLine) {
-        alert("No modo offline o multijogador não funciona. Jogue no modo individual.");
+    if (chamouLumen && (lower.includes("pode falar") || lower.includes("o que você acha") || lower.includes("o que voce acha"))) {
+      if (state.naoSeEnvolva) {
+        alternarModoNaoSeEnvolva(false);
         return;
       }
+    }
 
-      const barra = document.getElementById("barraMultiplayer");
-      const btnMulti = document.getElementById("btnMultijogador");
+    if (state.naoSeEnvolva) {
+      state.contextoConversa.push(limpa);
+      clearTimeout(state.timerFimConversa);
+      state.timerFimConversa = setTimeout(() => {
+        if (state.naoSeEnvolva && state.contextoConversa.length > 0) {
+          state.naoSeEnvolva = false;
+          const card = document.getElementById("lumen-card");
+          const btn = document.getElementById("lumen-btn-silencio");
+          if (card) card.classList.remove("lumen-discreto");
+          if (btn) {
+            btn.classList.remove("alerta");
+            btn.textContent = "🤫 Não se envolva";
+          }
+          atualizarBadgePerfil();
+          saltarNaTela();
+          gerarSugestaoPosConversa();
+        }
+      }, 12000);
+      return;
+    }
 
-      if (!salaAtiva) {
-        ativarSalaComCodigo(codigoSalaAtual || gerarCodigoSala(), 1);
+    if (chamouLumen) saltarNaTela();
+
+    if (lower.includes("mapa") || lower.includes("rota para") || lower.includes("como chegar")) {
+      const destino = limpa.replace(/l[úu]men|abrir|mapa|rota para|como chegar/gi, "").trim();
+      saltarNaTela();
+      if (destino) {
+        window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destino)}`, "_blank");
+        falar(`Abrindo o mapa para ${destino}.`);
       } else {
-        salaAtiva = false;
-        estadoJogadores = PERFIS_JOGADORES.map((p, idx) => ({ ...p, conectado: idx === 0, fase: 1 }));
-        if (barra) barra.classList.remove("active");
-        if (btnMulti) btnMulti.classList.remove("active-mode");
-        renderizarJogadores();
+        window.open("https://www.google.com/maps", "_blank");
+        falar("Abrindo o Google Maps.");
       }
+      return;
     }
 
-    async function copiarLinkConvite() {
-      const linkEl = document.getElementById("linkConvite");
-      if (!linkEl || !linkEl.value) return;
-
-      try {
-        await navigator.clipboard.writeText(linkEl.value);
-        alert("Link de convite copiado! Envie para até 3 amigos entrarem na sala.");
-      } catch {
-        linkEl.select();
-        document.execCommand("copy");
-        alert("Link de convite copiado!");
-      }
-    }
-
-    function alternarMaximizarSite() {
-      const container = document.getElementById("containerPalco");
-      const botao = document.getElementById("btnMaximizar");
-      if (!container) return;
-
-      maximizadoNoSite = !maximizadoNoSite;
-      container.classList.toggle("maximized", maximizadoNoSite);
-      document.body.style.overflow = maximizadoNoSite ? "hidden" : "";
-
-      if (botao) {
-        botao.textContent = maximizadoNoSite ? "⤡ Restaurar" : "⤢ Maximizar";
-        botao.classList.toggle("active-mode", maximizadoNoSite);
-      }
-    }
-
-    async function alternarTelaCheia() {
-      const alvo = document.getElementById("palcoJogo") || document.getElementById("frameJogo");
-      const botao = document.getElementById("btnTelaCheia");
-      if (!alvo) return;
-
-      try {
-        if (!document.fullscreenElement) {
-          await alvo.requestFullscreen();
-          if (botao) botao.textContent = "✕ Sair da Tela Cheia";
-        } else {
-          await document.exitFullscreen();
-          if (botao) botao.textContent = "⛶ Tela Cheia";
-        }
-      } catch (erro) {
-        console.warn("Tela cheia não suportada ou bloqueada:", erro);
-      }
-    }
-
-    document.addEventListener("fullscreenchange", () => {
-      const botao = document.getElementById("btnTelaCheia");
-      if (!botao) return;
-      botao.textContent = document.fullscreenElement ? "✕ Sair da Tela Cheia" : "⛶ Tela Cheia";
-    });
-
-    function atualizarStatusConexao() {
-      const online = navigator.onLine;
-      const btnMulti = document.getElementById("btnMultijogador");
-      const btnCriar = document.getElementById("btnCriar");
-      const motor = document.getElementById("motorAtivo");
-      const barra = document.getElementById("barraMultiplayer");
-
-      if (!online) {
-        salaAtiva = false;
-        estadoJogadores = PERFIS_JOGADORES.map((p, idx) => ({ ...p, conectado: idx === 0, fase: 1 }));
-        if (barra) barra.classList.remove("active");
-        if (btnMulti) {
-          btnMulti.style.display = "none";
-          btnMulti.classList.remove("active-mode");
-        }
-        if (btnCriar) {
-          btnCriar.disabled = true;
-          btnCriar.textContent = "Sem Internet (Modo Offline Solo)";
-        }
-        if (motor) motor.textContent = "Modo Offline (Solo)";
-      } else {
-        if (btnMulti) btnMulti.style.display = "inline-block";
-        if (btnCriar) {
-          btnCriar.disabled = false;
-          btnCriar.textContent = "Criar Agora";
-        }
-        if (motor && motor.textContent === "Modo Offline (Solo)") {
-          motor.textContent = "Multi-IA em Standby";
-        }
-      }
-    }
-
-    window.addEventListener("online", atualizarStatusConexao);
-    window.addEventListener("offline", atualizarStatusConexao);
-
-    async function gerarCriacao() {
-      if (!navigator.onLine) {
-        alert("Você está sem internet. O último jogo salvo continua disponível no palco em modo offline solo.");
+    if (lower.includes("pesquise") || lower.includes("buscar na internet")) {
+      const termo = limpa.replace(/l[úu]men|pesquise|buscar na internet/gi, "").trim();
+      saltarNaTela();
+      if (termo) {
+        window.open(`https://www.google.com/search?q=${encodeURIComponent(termo)}`, "_blank");
+        falar(`Pesquisando ${termo}.`);
         return;
       }
+    }
 
+    if (chamouLumen && (lower.includes("crie um jogo") || lower.includes("criar jogo") || lower.includes("faça um jogo"))) {
       const campo = document.getElementById("campoPrompt");
       const btnCriar = document.getElementById("btnCriar");
-      const loader = document.getElementById("loaderPalco");
-      const placeholder = document.getElementById("placeholderPalco");
-      const frame = document.getElementById("frameJogo");
-      const img = document.getElementById("imagemGerada");
-      const motor = document.getElementById("motorAtivo");
-
-      const promptBase = campo.value.trim();
-      if (promptBase.length < 2) {
-        alert("Digite ou fale um comando para criar seu jogo ou imagem.");
+      if (campo && btnCriar) {
+        campo.value = limpa.replace(/l[úu]men[,\s]*/gi, "");
+        falar("Enviando comando para o Núcleo IA.");
+        btnCriar.click();
         return;
-      }
-
-      if (modoAtual === "free" && creditosRestantes <= 0) {
-        alert("Seus 5 créditos gratuitos de hoje acabaram. Ative o Modo Pro (Demo) no topo para continuar testando!");
-        return;
-      }
-
-      limparUltimoComando();
-
-      const ativos = obterJogadoresAtivos();
-      const regraJogadores = ativos.length > 1
-        ? ` Modo grupo ativo com exatamente ${ativos.length} jogadores (${ativos.map(j => `${j.nome} com ${j.personagem} e ${j.cenarioCor}`).join("; ")}). Mostre o painel de fases apenas para esses ${ativos.length} jogadores ativos.`
-        : " Inicie em modo individual (1 jogador), sem exibir cartões ou placar de múltiplos jogadores enquanto não houver outros jogadores na partida.";
-
-      const regraBotaoJogar =
-        " Dentro do jogo, mostre primeiro uma tela inicial com o botão 'Jogar' bem visível para que o jogador inicie a partida quando clicar nele.";
-
-      const promptFinal = promptBase + regraJogadores + regraBotaoJogar + " Inclua função Voltar Jogada (Z ou Ctrl+Z).";
-
-      btnCriar.disabled = true;
-      loader.style.display = "flex";
-      motor.textContent = "Processando...";
-
-      try {
-        const resposta = await fetch("/api/gerar", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: promptFinal, mode: modoAtual })
-        });
-
-        const dados = await resposta.json();
-
-        if (!resposta.ok || dados.error) {
-          throw new Error(dados.error || "Falha ao gerar conteúdo.");
-        }
-
-        placeholder.style.display = "none";
-
-        if (dados.type === "image") {
-          frame.style.display = "none";
-          img.src = dados.imageUrl;
-          img.style.display = "block";
-        } else {
-          img.style.display = "none";
-          frame.onload = () => notificarIframeJogadores();
-          frame.srcdoc = dados.code;
-          frame.style.display = "block";
-
-          try {
-            localStorage.setItem("nucleo_ia_ultimo_jogo", dados.code);
-            localStorage.setItem("nucleo_ia_ultimo_prompt", promptBase);
-          } catch (e) {
-            console.warn("Não foi possível salvar o jogo offline:", e);
-          }
-        }
-
-        const nomeMotor = dados.provider || "Multi-IA Ativa";
-        motor.textContent = nomeMotor;
-        salvarUnicoUltimoComando(promptBase, nomeMotor);
-
-        if (modoAtual === "free" && creditosRestantes > 0) {
-          creditosRestantes--;
-          document.getElementById("creditosTexto").textContent = `${creditosRestantes}/5`;
-        }
-      } catch (erro) {
-        motor.textContent = "Erro na geração";
-        alert("Aviso: " + erro.message);
-      } finally {
-        btnCriar.disabled = false;
-        loader.style.display = "none";
-        atualizarStatusConexao();
       }
     }
 
-    window.addEventListener("DOMContentLoaded", () => {
-      renderizarUltimoComando();
-      atualizarStatusConexao();
+    const parecePergunta = limpa.endsWith("?") || /\b(como|qual|quem|onde|por que|traduz|ajuda|saída|solução)\b/i.test(limpa);
+    if (chamouLumen || parecePergunta) {
+      if (!chamouLumen) saltarNaTela();
+      await responderComIA(limpa, false);
+    } else {
+      state.contextoConversa.push(limpa);
+    }
+  }
 
-      if (!navigator.onLine) {
-        const jogoSalvo = localStorage.getItem("nucleo_ia_ultimo_jogo");
-        const promptSalvo = localStorage.getItem("nucleo_ia_ultimo_prompt");
-        if (jogoSalvo) {
-          const placeholder = document.getElementById("placeholderPalco");
-          const frame = document.getElementById("frameJogo");
-          if (placeholder) placeholder.style.display = "none";
-          if (frame) {
-            frame.srcdoc = jogoSalvo;
-            frame.style.display = "block";
-          }
-          if (promptSalvo) {
-            salvarUnicoUltimoComando(promptSalvo, "Salvo Offline");
-          }
+  async function responderComIA(mensagemUsuario, isSugestaoPosConversa) {
+    const cfg = obterConfigVozEPostura();
+    const falaBox = document.getElementById("lumen-fala");
+    if (falaBox) falaBox.textContent = "Pensando...";
+    iniciarCaminhadaConversa(14000);
+
+    const instrucao = `Você é LÚMEN, assistente virtual do Núcleo IA.
+Perfil: Nome "${state.perfil.nome}", ${cfg.estilo}.
+Responda no mesmo idioma ou no idioma pedido, de forma curta (até 2-3 frases) e útil.
+${isSugestaoPosConversa ? "Dê sugestões sobre a conversa encerrada." : ""}
+Mensagem: ${mensagemUsuario}`;
+
+    try {
+      const resp = await fetch("/api/gerar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: instrucao, mode: "free" })
+      });
+      const dados = await resp.json();
+      const texto = (dados.reply || dados.text || dados.code || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      falar(texto ? texto.slice(0, 380) : "Não recebi resposta do servidor agora.");
+    } catch (_) {
+      falar("Estou sem acesso ao servidor no momento.");
+    }
+  }
+
+  function alternarEscutaContinua() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const btn = document.getElementById("lumen-btn-escuta");
+
+    if (!SpeechRecognition) {
+      falar("Seu navegador não suporta reconhecimento de voz contínuo.");
+      return;
+    }
+
+    if (state.escutaAtiva) {
+      state.escutaAtiva = false;
+      if (state.recognition) state.recognition.stop();
+      if (btn) {
+        btn.classList.remove("ativo");
+        btn.textContent = "🎙 Ativar Escuta";
+      }
+      atualizarBadgePerfil();
+      return;
+    }
+
+    state.escutaAtiva = true;
+    if (btn) {
+      btn.classList.add("ativo");
+      btn.textContent = "🟢 Escuta Ativa";
+    }
+    atualizarBadgePerfil();
+
+    const rec = new SpeechRecognition();
+    rec.lang = "pt-BR";
+    rec.continuous = true;
+    rec.interimResults = false;
+
+    rec.onresult = (event) => {
+      const ultimo = event.results[event.results.length - 1];
+      if (ultimo && ultimo.isFinal) {
+        processarFalaCapturada(ultimo[0].transcript);
+      }
+    };
+
+    rec.onerror = (event) => {
+      if (event.error === "not-allowed") {
+        state.escutaAtiva = false;
+        if (btn) {
+          btn.classList.remove("ativo");
+          btn.textContent = "🎙 Ativar Escuta";
         }
-        return;
+        atualizarBadgePerfil();
+        alert("Permissão de microfone bloqueada no navegador.");
       }
+    };
 
-      const params = new URLSearchParams(window.location.search);
-      const salaParam = params.get("sala");
-      if (salaParam) {
-        ativarSalaComCodigo(salaParam.toUpperCase());
+    rec.onend = () => {
+      if (state.escutaAtiva) {
+        try {
+          rec.start();
+        } catch (_) {}
       }
-    });
-  </script>
+    };
 
-  <script src="/lumen.js" defer translate="no"></script>
-</body>
-</html>
+    state.recognition = rec;
+    rec.start();
+    saltarNaTela();
+    falar(`Escuta sempre ativa ligada, ${state.perfil.nome}.`);
+  }
+
+  window.addEventListener("DOMContentLoaded", injetarEstilosEInterface);
+})();
