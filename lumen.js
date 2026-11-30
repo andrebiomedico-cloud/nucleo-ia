@@ -11,7 +11,7 @@
     minimizado: false,
     despertouNaSessao: false,
     caminhandoNaTela: false,
-    sentimento: "calmo", // "feliz" | "curioso" | "calmo" | "pensativo" | "empatico" | "discreto"
+    sentimento: "calmo",
     posX: 0,
     posY: 0,
     velX: 1.35,
@@ -68,7 +68,6 @@
       console.warn("Lumen: erro ao salvar perfil", e);
     }
 
-    // Fica visivel no canto em modo de espera ate o clique do operador
     state.etapaOnboarding = "concluido";
     state.minimizado = true;
     state.despertouNaSessao = false;
@@ -94,7 +93,7 @@
     acenarTchau(1700);
     iniciarEscutaContinua(false);
     iniciarCaminhadaConversa(14000);
-    falar(`Oi, ${state.perfil.nome}! Estou aqui e ouvindo você.`);
+    falar(`Oi, ${state.perfil.nome}! Estou acordado e a ouvir-te.`);
   }
 
   function calcularIdadeAtual() {
@@ -155,8 +154,9 @@
       : ("speechSynthesis" in window ? window.speechSynthesis.getVoices() : []);
 
     const ptBr = vozes.filter((v) => v.lang.toLowerCase() === "pt-br");
+    const ptPt = vozes.filter((v) => v.lang.toLowerCase() === "pt-pt");
     const doIdioma = vozes.filter((v) => v.lang.toLowerCase().startsWith(langPrefix.toLowerCase()));
-    const pool = ptBr.length ? ptBr : (doIdioma.length ? doIdioma : vozes);
+    const pool = ptBr.length ? ptBr : (ptPt.length ? ptPt : (doIdioma.length ? doIdioma : vozes));
 
     const pistasNaturais = [
       "natural",
@@ -169,10 +169,12 @@
       "daniel",
       "camila",
       "vitoria",
-      "vitória"
+      "vitória",
+      "duarte",
+      "raquel"
     ];
-    const pistasFemininas = ["female", "mulher", "francisca", "thalita", "camila", "vitoria", "vitória", "luciana", "maria"];
-    const pistasMasculinas = ["male", "homem", "antonio", "antônio", "daniel", "ricardo", "felipe", "fabio", "fábio"];
+    const pistasFemininas = ["female", "mulher", "francisca", "thalita", "camila", "vitoria", "vitória", "luciana", "maria", "raquel"];
+    const pistasMasculinas = ["male", "homem", "antonio", "antônio", "daniel", "ricardo", "felipe", "fabio", "fábio", "duarte"];
     const pistasGenero = generoAlvo === "female" ? pistasFemininas : pistasMasculinas;
 
     const naturalDoGenero = pool.find(
@@ -323,12 +325,12 @@
     if (!root || !state.despertouNaSessao) return;
 
     if (!state.caminhandoNaTela) {
-      const alvoX = -(Math.max(120, window.innerWidth * 0.35));
-      const alvoY = -(Math.max(90, window.innerHeight * 0.28));
+      const alvoX = -(Math.max(120, window.innerWidth * 0.25));
+      const alvoY = -(Math.max(70, window.innerHeight * 0.18));
       state.posX = alvoX;
       state.posY = alvoY;
-      state.velX = (Math.random() > 0.5 ? 1 : -1) * 1.35;
-      state.velY = (Math.random() > 0.5 ? 1 : -1) * 0.9;
+      state.velX = (Math.random() > 0.5 ? 1 : -1) * 1.15;
+      state.velY = (Math.random() > 0.5 ? 1 : -1) * 0.8;
       state.evasaoX = 0;
       state.evasaoY = 0;
       state.caminhandoNaTela = true;
@@ -339,8 +341,8 @@
     const passoAnimacao = () => {
       if (!state.caminhandoNaTela || !state.despertouNaSessao) return;
       const r = root.getBoundingClientRect();
-      const largura = r.width || 90;
-      const altura = r.height || 120;
+      const largura = r.width || 120;
+      const altura = r.height || 180;
 
       const minX = -(window.innerWidth - largura - 24);
       const maxX = 0;
@@ -386,8 +388,8 @@
     clearInterval(state.timerPasso);
     state.timerPasso = setInterval(() => {
       if (!state.caminhandoNaTela) return;
-      state.velX = (Math.random() > 0.5 ? 1 : -1) * (1.05 + Math.random() * 0.55);
-      state.velY = (Math.random() > 0.5 ? 1 : -1) * (0.7 + Math.random() * 0.45);
+      state.velX = (Math.random() > 0.5 ? 1 : -1) * (0.9 + Math.random() * 0.5);
+      state.velY = (Math.random() > 0.5 ? 1 : -1) * (0.65 + Math.random() * 0.4);
     }, 2600);
 
     clearTimeout(state.timerAutoMinimizar);
@@ -456,9 +458,9 @@
         z-index: 99999;
         font-family: 'Segoe UI', system-ui, sans-serif;
         display: flex;
-        flex-direction: row;
+        flex-direction: column-reverse;
         align-items: flex-end;
-        gap: 12px;
+        gap: 10px;
         will-change: transform;
       }
 
@@ -966,7 +968,7 @@
       <div id="lumen-balao-convite">
         <div class="lumen-balao-titulo">✨ LÚMEN — Seu Amigo Assistente Pessoal</div>
         <div class="lumen-balao-texto">
-          Quer configurar seu amigo assistente pessoal agora? Salvarei seu perfil neste navegador para adequar voz e respostas ao seu sexo e idade.
+          Queres configurar o teu assistente pessoal agora? Guardarei o perfil neste navegador para adequar voz e respostas.
         </div>
         <div class="lumen-balao-botoes">
           <button id="lumen-btn-sim-config" class="lumen-btn ativo" type="button">Sim, configurar</button>
@@ -974,7 +976,7 @@
         </div>
       </div>
 
-      <div id="lumen-eva-mini" title="LÚMEN — Clique nele para acordar e conversar">
+      <div id="lumen-eva-mini" title="LÚMEN — Clica nele para acordar e conversar">
         ${templateRoboEvaExpressivo(false)}
       </div>
 
@@ -998,7 +1000,7 @@
         </div>
 
         <div id="lumen-fala" class="lumen-fala-box">
-          Clique no robô para acordar e começar a conversar.
+          Clica no robô para acordar e começar a conversar.
         </div>
 
         <div id="lumen-step-container"></div>
@@ -1079,24 +1081,24 @@
 
     const emConfiguracao = state.etapaOnboarding === "sexo" || state.etapaOnboarding === "idade";
 
-    if (state.minimizado && state.etapaOnboarding === "concluido") {
-      card.classList.remove("visivel");
-      miniEva.classList.add("visivel");
-      return;
-    }
-
     if (emConfiguracao) {
       miniEva.classList.remove("visivel");
+      card.classList.add("visivel");
     } else {
+      // Robo completo sempre visivel apos concluir ou adiar
       miniEva.classList.add("visivel");
+      if (state.minimizado) {
+        card.classList.remove("visivel");
+      } else {
+        card.classList.add("visivel");
+      }
     }
-    card.classList.add("visivel");
 
     if (state.etapaOnboarding === "sexo") {
-      if (falaBox) falaBox.textContent = "Passo 1 de 2: Qual é o sexo do operador para eu ajustar a voz e o tratamento?";
+      if (falaBox) falaBox.textContent = "Passo 1 de 2: Qual é o sexo para eu ajustar a voz e o tratamento?";
       stepBox.innerHTML = `
         <div class="lumen-step-box">
-          <input id="lumen-draft-nome" type="text" placeholder="Seu nome (opcional)" value="${state.perfil.nome === "Operador" ? "" : state.perfil.nome}" />
+          <input id="lumen-draft-nome" type="text" placeholder="Nome (opcional)" value="${state.perfil.nome === "Operador" ? "" : state.perfil.nome}" />
           <select id="lumen-draft-sexo">
             <option value="masculino" ${state.perfil.sexo === "masculino" ? "selected" : ""}>Masculino</option>
             <option value="feminino" ${state.perfil.sexo === "feminino" ? "selected" : ""}>Feminino</option>
@@ -1117,11 +1119,11 @@
 
     if (state.etapaOnboarding === "idade") {
       const idadeAtualSugerida = calcularIdadeAtual();
-      if (falaBox) falaBox.textContent = "Passo 2 de 2: Qual é a sua idade? Ao salvar, fico pronto e espero seu clique para despertar.";
+      if (falaBox) falaBox.textContent = "Passo 2 de 2: Qual é a idade? Ao guardar, fico em espera até clicares no robô.";
       stepBox.innerHTML = `
         <div class="lumen-step-box">
-          <input id="lumen-draft-idade" type="number" min="3" max="110" placeholder="Idade atual (ex: 38 ou 10)" value="${idadeAtualSugerida}" />
-          <button id="lumen-concluir-perfil" class="lumen-btn ativo" type="button">Salvar e Deixar em Espera</button>
+          <input id="lumen-draft-idade" type="number" min="3" max="110" placeholder="Idade atual" value="${idadeAtualSugerida}" />
+          <button id="lumen-concluir-perfil" class="lumen-btn ativo" type="button">Guardar e Deixar em Espera</button>
         </div>
       `;
       document.getElementById("lumen-concluir-perfil").addEventListener("click", () => {
@@ -1150,7 +1152,7 @@
       : state.naoSeEnvolva
         ? "Discreto"
         : state.escutaAtiva
-          ? "Ouvindo"
+          ? "A ouvir"
           : "Ativo";
 
     if (root) {
@@ -1163,8 +1165,8 @@
       miniEva.classList.toggle("ouvindo", state.despertouNaSessao && state.escutaAtiva && !state.naoSeEnvolva);
       miniEva.classList.toggle("discreto", emEspera || state.naoSeEnvolva);
       miniEva.title = state.despertouNaSessao
-        ? `LÚMEN (${modo}) — Ativo e interagindo.`
-        : `LÚMEN em espera (sinal vermelho) — Clique nele para acordar e falar.`;
+        ? `LÚMEN (${modo}) — Ativo e a interagir.`
+        : `LÚMEN em espera (sinal vermelho) — Clica nele para acordar e falar.`;
     }
   }
 
@@ -1267,7 +1269,7 @@
     atualizarBadgePerfil();
 
     if (ativar) {
-      falar("Entendido. Não vou me envolver na conversa e trarei sugestões quando encerrarem.");
+      falar("Entendido. Não vou entrar na conversa e deixo sugestões quando terminarem.");
       clearTimeout(state.timerAutoMinimizar);
       state.timerAutoMinimizar = setTimeout(() => encerrarCaminhadaEMinimizar(), 3500);
     } else {
@@ -1286,7 +1288,7 @@
     const resumo = state.contextoConversa.slice(-6).join(" | ");
     state.contextoConversa = [];
     await responderComIA(
-      `A conversa humana terminou. Dê 2 sugestões práticas e diretas sobre: "${resumo}".`,
+      `A conversa humana terminou. Dá 2 sugestões práticas e diretas sobre: "${resumo}".`,
       true
     );
   }
@@ -1303,7 +1305,7 @@
     if (lower.includes("tchau") || lower.includes("até logo") || lower.includes("ate logo")) {
       saltarNaTela();
       acenarTchau(1900);
-      falar(`Tchau, ${state.perfil.nome}! Até a próxima.`);
+      falar(`Tchau, ${state.perfil.nome}! Até à próxima.`);
       setTimeout(() => encerrarCaminhadaEMinimizar(), 2200);
       return;
     }
@@ -1313,7 +1315,7 @@
       return;
     }
 
-    if (chamouLumen && (lower.includes("pode falar") || lower.includes("o que você acha") || lower.includes("o que voce acha"))) {
+    if (chamouLumen && (lower.includes("pode falar") || lower.includes("o que você acha") || lower.includes("o que voce acha") || lower.includes("o que achas"))) {
       if (state.naoSeEnvolva) {
         alternarModoNaoSeEnvolva(false);
         return;
@@ -1353,10 +1355,10 @@
       saltarNaTela();
       if (destino) {
         window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destino)}`, "_blank");
-        falar(`Abrindo o mapa para ${destino}.`);
+        falar(`A abrir o mapa para ${destino}.`);
       } else {
         window.open("https://www.google.com/maps", "_blank");
-        falar("Abrindo o Google Maps.");
+        falar("A abrir o Google Maps.");
       }
       return;
     }
@@ -1367,18 +1369,18 @@
       saltarNaTela();
       if (termo) {
         window.open(`https://www.google.com/search?q=${encodeURIComponent(termo)}`, "_blank");
-        falar(`Pesquisando ${termo}.`);
+        falar(`A pesquisar ${termo}.`);
         return;
       }
     }
 
-    if (chamouLumen && (lower.includes("crie um jogo") || lower.includes("criar jogo") || lower.includes("faça um jogo"))) {
+    if (chamouLumen && (lower.includes("crie um jogo") || lower.includes("criar jogo") || lower.includes("faça um jogo") || lower.includes("cria um jogo"))) {
       const campo = document.getElementById("campoPrompt");
       const btnCriar = document.getElementById("btnCriar");
       if (campo && btnCriar) {
         campo.value = limpa.replace(/l[úu]men[,\s]*/gi, "");
         definirSentimento("feliz");
-        falar("Enviando comando para o Núcleo IA.");
+        falar("A enviar comando para o Núcleo IA.");
         btnCriar.click();
         return;
       }
@@ -1400,13 +1402,13 @@
     const cfg = obterConfigVozEPostura();
     const falaBox = document.getElementById("lumen-fala");
     definirSentimento("pensativo");
-    if (falaBox) falaBox.textContent = "Pensando...";
+    if (falaBox) falaBox.textContent = "A pensar...";
     iniciarCaminhadaConversa(14000);
 
-    const instrucao = `Você é LÚMEN, assistente virtual do Núcleo IA.
+    const instrucao = `És o LÚMEN, assistente virtual do Núcleo IA.
 Perfil: Nome "${state.perfil.nome}", ${cfg.estilo}.
-Responda no mesmo idioma ou no idioma pedido, de forma curta (até 2-3 frases) e útil.
-${isSugestaoPosConversa ? "Dê sugestões sobre a conversa encerrada." : ""}
+Responde de forma curta (até 2-3 frases) e útil.
+${isSugestaoPosConversa ? "Dá sugestões sobre a conversa encerrada." : ""}
 Mensagem: ${mensagemUsuario}`;
 
     try {
@@ -1420,7 +1422,7 @@ Mensagem: ${mensagemUsuario}`;
       falar(texto ? texto.slice(0, 380) : "Não recebi resposta do servidor agora.");
     } catch (_) {
       definirSentimento("empatico");
-      falar("Estou sem acesso ao servidor no momento.");
+      falar("Estou sem acesso ao servidor neste momento.");
     }
   }
 
@@ -1430,7 +1432,7 @@ Mensagem: ${mensagemUsuario}`;
 
     if (!SpeechRecognition) {
       if (!silenciosoSeBloqueado) {
-        falar("Seu navegador não suporta reconhecimento de voz.");
+        falar("O teu navegador não suporta reconhecimento de voz.");
       }
       return;
     }
@@ -1493,7 +1495,7 @@ Mensagem: ${mensagemUsuario}`;
         }
         atualizarBadgePerfil();
         if (!silenciosoSeBloqueado) {
-          alert("Permissão de microfone bloqueada no navegador. Libere o microfone na barra de endereço.");
+          alert("Permissão de microfone bloqueada no navegador. Libera o microfone na barra de endereço.");
         }
       }
     };
