@@ -10,7 +10,7 @@
     falando: false,
     minimizado: false,
     caminhandoNaTela: false,
-    sentimento: "neutro", // "feliz" | "curioso" | "calmo" | "pensativo" | "empatico" | "discreto" | "neutro"
+    sentimento: "neutro",
     posX: 0,
     posY: 0,
     velX: 1.35,
@@ -65,11 +65,16 @@
     } catch (e) {
       console.warn("Lumen: erro ao salvar perfil", e);
     }
+
+    // Conversao imediata para o robo na tela
     state.etapaOnboarding = "concluido";
     state.minimizado = true;
     definirSentimento("feliz");
     renderizarEtapaOuCard();
+    tocarSomSalto();
     acenarTchau(1800);
+    iniciarCaminhadaConversa(14000);
+    falar(`Pronto, ${state.perfil.nome}! Estou na tela com você.`);
   }
 
   function adiarConviteTemporariamente() {
@@ -268,8 +273,8 @@
     const passoAnimacao = () => {
       if (!state.caminhandoNaTela) return;
       const r = root.getBoundingClientRect();
-      const largura = r.width || 325;
-      const altura = r.height || 180;
+      const largura = r.width || 90;
+      const altura = r.height || 120;
 
       const minX = -(window.innerWidth - largura - 24);
       const maxX = 0;
@@ -400,7 +405,7 @@
         align-items: center;
         cursor: pointer;
         user-select: none;
-        transition: transform 0.25s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.25s ease;
+        transition: transform 0.2s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.2s ease;
         filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.72));
       }
 
@@ -434,7 +439,7 @@
         align-items: center;
         justify-content: center;
         box-shadow: inset 0 -4px 9px rgba(148, 163, 184, 0.35), 0 6px 14px rgba(0, 0, 0, 0.25);
-        transition: transform 0.25s ease;
+        transition: transform 0.2s ease;
       }
 
       .eva-visor {
@@ -464,7 +469,7 @@
         border-radius: 999px;
         background: #22d3ee;
         box-shadow: 0 0 10px #22d3ee, 0 0 18px rgba(34, 211, 238, 0.75);
-        transition: all 0.22s ease;
+        transition: all 0.18s ease;
       }
 
       .eva-sorriso {
@@ -473,10 +478,9 @@
         border-bottom: 2px solid rgba(103, 232, 249, 0.85);
         border-radius: 0 0 10px 10px;
         opacity: 0.75;
-        transition: all 0.22s ease;
+        transition: all 0.18s ease;
       }
 
-      /* Expressoes por sentimento */
       #lumen-root[data-sentimento="feliz"] .eva-olho {
         height: 6px;
         border-radius: 12px 12px 2px 2px;
@@ -554,7 +558,6 @@
         width: 8px;
       }
 
-      /* Articulacao de fala humana natural na boca/olhos/bracos */
       #lumen-root.falando .eva-sorriso {
         width: 12px;
         height: 7px;
@@ -578,10 +581,9 @@
         animation: lumenGestoDir 0.95s ease-in-out infinite alternate;
       }
 
-      /* Tchau articulado com os bracos */
       #lumen-root.dando-tchau .eva-braco.dir {
         transform-origin: top center;
-        animation: lumenTchauAceno 0.34s ease-in-out infinite alternate;
+        animation: lumenTchauAceno 0.32s ease-in-out infinite alternate;
       }
 
       #lumen-root.dando-tchau .eva-braco.esq {
@@ -624,7 +626,7 @@
         background: linear-gradient(180deg, #ffffff, #cbd5e1);
         box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
         transform-origin: top center;
-        transition: transform 0.25s ease;
+        transition: transform 0.2s ease;
       }
 
       .eva-braco.esq { transform: rotate(11deg); }
@@ -651,7 +653,6 @@
         box-shadow: 0 0 8px rgba(56, 189, 248, 0.25);
       }
 
-      /* Versao compacta dentro do cabecalho do painel expandido */
       .eva-figura.eva-badge {
         animation: none;
         width: 38px;
@@ -751,7 +752,7 @@
         display: none;
         flex-direction: column;
         transform-origin: bottom right;
-        transition: box-shadow 0.35s ease, opacity 0.25s ease, border-color 0.25s ease;
+        transition: box-shadow 0.25s ease, opacity 0.2s ease, border-color 0.2s ease;
       }
 
       #lumen-card.visivel {
@@ -1006,8 +1007,8 @@
     atualizarBadgePerfil();
 
     if (state.minimizado && state.etapaOnboarding === "concluido") {
-      miniEva.classList.add("visivel");
       card.classList.remove("visivel");
+      miniEva.classList.add("visivel");
       return;
     }
 
@@ -1039,7 +1040,7 @@
 
     if (state.etapaOnboarding === "idade") {
       const idadeAtualSugerida = calcularIdadeAtual();
-      if (falaBox) falaBox.textContent = "Passo 2 de 2: Qual é a sua idade? Salvarei neste navegador e depois assumirei em escuta contínua.";
+      if (falaBox) falaBox.textContent = "Passo 2 de 2: Qual é a sua idade? Ao confirmar, viro o robô na hora.";
       stepBox.innerHTML = `
         <div class="lumen-step-box">
           <input id="lumen-draft-idade" type="number" min="3" max="110" placeholder="Idade atual (ex: 38 ou 10)" value="${idadeAtualSugerida}" />
@@ -1054,8 +1055,6 @@
           sexo: state.rascunhoPerfil.sexo,
           anoNascimento
         });
-        saltarNaTela();
-        falar(`Pronto, ${state.perfil.nome}! Perfil salvo para ${calcularIdadeAtual()} anos. Estou em escuta contínua.`);
       });
       return;
     }
