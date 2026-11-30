@@ -11,6 +11,13 @@
     minimizado: true,
     despertouNaSessao: false,
     caminhandoNaTela: false,
+    visaoAtiva: false,
+    streamCamera: null,
+    videoCamera: null,
+    canvasCamera: null,
+    timerVisao: null,
+    ultimoQuadroMedia: null,
+    ultimoHumorVisual: null,
     sentimento: "calmo",
     posX: 0,
     posY: 0,
@@ -23,6 +30,7 @@
     rafCaminhada: null,
     timerPasso: null,
     timerBocaFala: null,
+    timerRestartEscuta: null,
     recognition: null,
     ultimaFraseAcionada: "",
     contextoConversa: [],
@@ -70,6 +78,127 @@
     return "Boa madrugada";
   }
 
+  async function alternarVisaoCameraFrontal(forcarEstado = null) {
+    const proximoEstado = typeof forcarEstado === "boolean" ? forcarEstado : !state.visaoAtiva;
+
+    if (!proximoEstado) {
+      pararVisaoCameraFrontal();
+      return false;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      falar("Seu navegador não suporta acesso à câmera frontal.");
+      return false;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "user" }, width: { ideal: 320 }, height: { ideal: 240 } },
+        audio: false
+      });
+
+      pararVisaoCameraFrontal();
+      state.streamCamera = stream;
+      state.visaoAtiva = true;
+
+      const video = document.createElement("video");
+      video.srcObject = stream;
+      video.muted = true;
+      video.playsInline = true;
+      await video.play();
+
+      const canvas = document.createElement("canvas");
+      canvas.width = 96;
+      canvas.height = 72;
+
+      state.videoCamera = video;
+      state.canvasCamera = canvas;
+      state.ultimoQuadroMedia = null;
+      state.ultimoHumorVisual = null;
+
+      state.timerVisao = setInterval(analisarQuadroCameraFrontal, 1500);
+      return true;
+    } catch (err) {
+      state.visaoAtiva = false;
+      if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
+        falar("A permissão da câmera frontal foi bloqueada no navegador.");
+      } else {
+        falar("Não consegui acessar a câmera frontal agora.");
+      }
+      return false;
+    }
+  }
+
+  function pararVisaoCameraFrontal() {
+    clearInterval(state.timerVisao);
+    state.timerVisao = null;
+    if (state.streamCamera) {
+      state.streamCamera.getTracks().forEach((t) => t.stop());
+      state.streamCamera = null;
+    }
+    state.videoCamera = null;
+    state.canvasCamera = null;
+    state.ultimoQuadroMedia = null;
+    state.visaoAtiva = false;
+  }
+
+  function analisarQuadroCameraFrontal() {
+    if (!state.visaoAtiva || !state.videoCamera || !state.canvasCamera) return;
+    if (state.videoCamera.readyState < 2) return;
+
+    const ctx = state.canvasCamera.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+
+    const w = state.canvasCamera.width;
+    const h = state.canvasCamera.height;
+    ctx.drawImage(state.videoCamera, 0, 0, w, h);
+
+    const frame = ctx.getImageData(0, 0, w, h).data;
+    let somaBrilho = 0;
+    let somaDiferenca = 0;
+    let claros = 0;
+    const totalPixels = w * h;
+
+    for (let i = 0; i < frame.length; i += 4) {
+      const lum = 0.299 * frame[i] + 0.587 * frame[i + 1] + 0.114 * frame[i + 2];
+      somaBrilho += lum;
+      if (lum > 165) claros += 1;
+
+      if (state.ultimoQuadroMedia) {
+        somaDiferenca += Math.abs(lum - state.ultimoQuadroMedia[i / 4]);
+      }
+    }
+
+    if (!state.ultimoQuadroMedia) {
+      state.ultimoQuadroMedia = new Float32Array(totalPixels);
+    }
+    for (let i = 0, p = 0; i < frame.length; i += 4, p++) {
+      state.ultimoQuadroMedia[p] = 0.299 * frame[i] + 0.587 * frame[i + 1] + 0.114 * frame[i + 2];
+    }
+
+    const brilhoMedio = somaBrilho / totalPixels;
+    const movimentoMedio = somaDiferenca / totalPixels;
+    const proporcaoClaridade = claros / totalPixels;
+
+    let humorDetectado = "calmo";
+    if (movimentoMedio > 9.5 && brilhoMedio > 95) {
+      humorDetectado = "feliz";
+    } else if (proporcaoClaridade > 0.22 && brilhoMedio > 115) {
+      humorDetectado = "feliz";
+    } else if (brilhoMedio < 68 || (movimentoMedio < 2.2 && brilhoMedio < 85)) {
+      humorDetectado = "empatico";
+    }
+
+    if (humorDetectado !== state.ultimoHumorVisual && !state.falando) {
+      state.ultimoHumorVisual = humorDetectado;
+      if (humorDetectado === "feliz") {
+        ativarExpressaoOlhosFelizes(3000);
+      } else {
+        definirSentimento(humorDetectado);
+      }
+    }
+  }
+
   function aplicarAberturaBoca(abertura0a1, modoFeliz = false) {
     const root = document.getElementById("lumen-root");
     if (!root) return;
@@ -77,7 +206,7 @@
     if (!boca) return;
 
     const a = Math.max(0, Math.min(1, abertura0a1));
-    if (a <= 0.08) {
+    if (a <= 0.1) {
       boca.style.height = "3px";
       boca.style.width = modoFeliz ? "14px" : "10px";
       boca.style.borderRadius = "999px";
@@ -93,23 +222,19 @@
     const alturaPx = Math.round(4 + a * 7.5);
     const larguraPx = Math.round((modoFeliz ? 13 : 10) + a * 5);
     boca.style.width = `${larguraPx}px`;
-    boca.style.height = `${alturaPx}px`;
-    boca.style.border = "2px solid #67e8f9";
-    boca.style.background = a > 0.45 ? "rgba(34, 211, 238, 0.36)" : "rgba(34, 211, 238, 0.16)";
-    boca.style.borderRadius = a > 0.6 ? "7px 7px 11px 11px" : "999px";
-    boca.style.opacity = "1";
-    boca.style.transform = `scaleY(${(0.85 + a * 0.35).toFixed(2)})`;
+    boca.style.height = `${alturaPx}px`; boca.style.border = "2px solid #67e8f9"; boca.style.background = a > 0.45 ? "rgba(34, 211, 238, 0.36)" : "rgba(34, 211, 238, 0.16)"; boca.style.borderRadius = a > 0.6 ? "7px 7px 11px 11px" : "999px"; boca.style.opacity = "1"; boca.style.transform = `scaleY(${(0.85 + a * 0.35).toFixed(2)})`;
   }
 
-  function iniciarModulacaoBoca(textoRef = "") {
+  function iniciarModulacaoBoca(textoRef = "", rateRef = 1) {
     pararModulacaoBoca();
     const root = document.getElementById("lumen-root");
     if (!root) return;
     root.classList.add("falando");
 
     let passo = 0;
-    const padraoSilabas = [0.2, 0.92, 0.35, 0.85, 0.15, 1.0, 0.45, 0.72, 0.1, 0.88, 0.3];
-    const enfaseExtra = /\!/i.test(textoRef) ? 0.1 : 0;
+    const padraoSilabas = [0.18, 0.92, 0.32, 0.86, 0.14, 1.0, 0.42, 0.76, 0.12, 0.9, 0.28];
+    const enfaseExtra = /\!/i.test(textoRef) ? 0.08 : 0;
+    const intervaloMs = Math.max(75, Math.min(180, Math.round(135 / (rateRef || 1))));
 
     const pulsar = () => {
       if (!state.falando) {
@@ -117,14 +242,14 @@
         return;
       }
       const base = padraoSilabas[passo % padraoSilabas.length];
-      const variacao = (Math.random() - 0.5) * 0.25;
+      const variacao = (Math.random() - 0.5) * 0.22;
       const abertura = Math.max(0.08, Math.min(1, base + variacao + enfaseExtra));
       aplicarAberturaBoca(abertura, state.sentimento === "feliz");
       passo += 1;
     };
 
     pulsar();
-    state.timerBocaFala = setInterval(pulsar, 135);
+    state.timerBocaFala = setInterval(pulsar, intervaloMs);
   }
 
   function pararModulacaoBoca() {
@@ -191,16 +316,17 @@
 
   function despertarRoboPorClique() {
     state.despertouNaSessao = true;
+    state.escutaAtiva = true;
     state.minimizado = true;
     ativarExpressaoOlhosFelizes(3800);
     renderizarEtapaOuCard();
     tocarSomSalto();
     acenarTchau(1700);
     iniciarEscutaContinua(false);
-    iniciarCaminhadaConversa(14000);
+    iniciarCaminhadaConversa();
 
     const saudacao = obterSaudacaoPorHora();
-    falar(`Oi, ${state.perfil.nome}! ${saudacao}! Em que posso ajudar, pode contar comigo.`);
+    falar(`Oi, ${state.perfil.nome}!${saudacao}! Em que posso ajudar, pode contar comigo.`);
   }
 
   function calcularIdadeAtual() {
@@ -413,7 +539,7 @@
 
     if (dist < 190 && dist > 1) {
       if (!state.caminhandoNaTela && state.perfil.configurado) {
-        iniciarCaminhadaConversa(10000);
+        iniciarCaminhadaConversa();
       }
       const forca = ((190 - dist) / 190) * 4.5;
       state.evasaoX += (distX / dist) * forca;
@@ -424,12 +550,14 @@
   function aplicarPosicaoCaminhada() {
     const root = document.getElementById("lumen-root");
     if (!root) return;
-    root.style.transform = `translate3d(${Math.round(state.posX)}px, ${Math.round(state.posY)}px, 0)`;
+    root.style.transform = `translate3d(${Math.round(state.posX)}px,${Math.round(state.posY)}px, 0)`;
   }
 
-  function iniciarCaminhadaConversa(duracaoMs = 14000) {
+  function iniciarCaminhadaConversa() {
     const root = document.getElementById("lumen-root");
     if (!root || !state.despertouNaSessao) return;
+
+    clearTimeout(state.timerAutoMinimizar);
 
     if (!state.caminhandoNaTela) {
       const alvoX = -(Math.max(120, window.innerWidth * 0.25));
@@ -446,7 +574,7 @@
     }
 
     const passoAnimacao = () => {
-      if (!state.caminhandoNaTela || !state.despertouNaSessao) return;
+      if (!state.caminhandoNaTela || !state.despertouNaSessao || !state.escutaAtiva) return;
       const r = root.getBoundingClientRect();
       const largura = r.width || 90;
       const altura = r.height || 130;
@@ -498,24 +626,28 @@
       state.velX = (Math.random() > 0.5 ? 1 : -1) * (0.9 + Math.random() * 0.5);
       state.velY = (Math.random() > 0.5 ? 1 : -1) * (0.65 + Math.random() * 0.4);
     }, 2600);
-
-    clearTimeout(state.timerAutoMinimizar);
-    state.timerAutoMinimizar = setTimeout(() => {
-      if (!state.falando) {
-        encerrarCaminhadaEMinimizar();
-      }
-    }, duracaoMs);
   }
 
   function encerrarCaminhadaEMinimizar() {
     state.caminhandoNaTela = false;
     state.despertouNaSessao = false;
+    state.escutaAtiva = false;
     state.falando = false;
     state.evasaoX = 0;
     state.evasaoY = 0;
+    clearTimeout(state.timerRestartEscuta);
     cancelAnimationFrame(state.rafCaminhada);
     clearInterval(state.timerPasso);
     pararModulacaoBoca();
+    pararVisaoCameraFrontal();
+
+    if (state.recognition) {
+      try {
+        state.recognition.onend = null;
+        state.recognition.stop();
+      } catch (_) {}
+      state.recognition = null;
+    }
 
     const root = document.getElementById("lumen-root");
     if (root) {
@@ -768,801 +900,3 @@
         transform-origin: top center;
         animation: lumenGestoDir 0.95s ease-in-out infinite alternate;
       }
-
-      #lumen-root.dando-tchau .eva-braco.dir {
-        transform-origin: top center;
-        animation: lumenTchauAceno 0.32s ease-in-out infinite alternate;
-      }
-
-      #lumen-root.dando-tchau .eva-braco.esq {
-        transform-origin: top center;
-        transform: rotate(16deg);
-      }
-
-      @keyframes lumenGestoEsq {
-        from { transform: rotate(10deg); }
-        to { transform: rotate(28deg) translateY(-2px); }
-      }
-
-      @keyframes lumenGestoDir {
-        from { transform: rotate(-10deg); }
-        to { transform: rotate(-26deg) translateY(-2px); }
-      }
-
-      @keyframes lumenTchauAceno {
-        from { transform: rotate(-115deg); }
-        to { transform: rotate(-155deg); }
-      }
-
-      .eva-corpo-linha {
-        display: flex;
-        align-items: flex-start;
-        gap: 4px;
-        margin-top: 3px;
-      }
-
-      .eva-braco {
-        width: 7px;
-        height: 28px;
-        margin-top: 4px;
-        border-radius: 999px;
-        background: linear-gradient(180deg, #ffffff, #cbd5e1);
-        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
-        transform-origin: top center;
-        transition: transform 0.2s ease;
-      }
-
-      .eva-braco.esq { transform: rotate(11deg); }
-      .eva-braco.dir { transform: rotate(-11deg); }
-
-      .eva-tronco {
-        width: 42px;
-        height: 48px;
-        background: radial-gradient(circle at 35% 22%, #ffffff 0%, #f1f5f9 62%, #cbd5e1 100%);
-        border-radius: 14px 14px 28px 28px;
-        border: 1px solid rgba(255, 255, 255, 0.9);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: inset 0 -5px 10px rgba(148, 163, 184, 0.35);
-      }
-
-      .eva-anel {
-        width: 15px;
-        height: 15px;
-        border-radius: 50%;
-        border: 2.2px solid #38bdf8;
-        background: rgba(56, 189, 248, 0.18);
-        box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
-        transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
-      }
-
-      #lumen-root.em-espera .eva-anel {
-        border-color: #ef4444;
-        background: rgba(239, 68, 68, 0.22);
-        box-shadow: 0 0 11px rgba(239, 68, 68, 0.72);
-      }
-
-      .eva-figura.eva-badge {
-        animation: none;
-        width: 34px;
-        height: 34px;
-        border-radius: 50%;
-        background: radial-gradient(circle at 35% 30%, #ffffff, #cbd5e1);
-        border: 2px solid #7dd3fc;
-        justify-content: center;
-      }
-
-      .eva-figura.eva-badge .eva-cabeca {
-        width: 26px;
-        height: 20px;
-        border-radius: 12px;
-        box-shadow: none;
-        border: none;
-        background: transparent;
-      }
-
-      .eva-figura.eva-badge .eva-visor {
-        width: 24px;
-        height: 14px;
-        gap: 1px;
-        border-radius: 8px;
-      }
-
-      .eva-figura.eva-badge .eva-olhos-linha {
-        gap: 5px;
-      }
-
-      .eva-figura.eva-badge .eva-olho {
-        width: 5px;
-        height: 3px;
-      }
-
-      .eva-figura.eva-badge .eva-sorriso {
-        width: 7px;
-        height: 2px;
-      }
-
-      .eva-figura.eva-badge .eva-corpo-linha {
-        display: none;
-      }
-
-      @keyframes evaFlutuar {
-        0%, 100% { transform: translateY(0px); }
-        50% { transform: translateY(-6px); }
-      }
-
-      #lumen-balao-convite {
-        width: 310px;
-        max-width: calc(100vw - 32px);
-        background: #0f172a;
-        border: 1px solid rgba(56, 189, 248, 0.6);
-        border-radius: 16px;
-        padding: 14px;
-        color: #f8fafc;
-        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.78), 0 0 22px rgba(56, 189, 248, 0.25);
-        display: none;
-        flex-direction: column;
-        gap: 10px;
-      }
-
-      #lumen-balao-convite.visivel {
-        display: flex;
-      }
-
-      .lumen-balao-titulo {
-        font-size: 13px;
-        font-weight: 700;
-        color: #38bdf8;
-      }
-
-      .lumen-balao-texto {
-        font-size: 12.5px;
-        line-height: 1.45;
-        color: #e2e8f0;
-      }
-
-      .lumen-balao-botoes {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-      }
-
-      #lumen-card {
-        width: 325px;
-        max-width: calc(100vw - 32px);
-        background: rgba(11, 18, 32, 0.96);
-        border: 1px solid rgba(56, 189, 248, 0.45);
-        border-radius: 18px;
-        padding: 14px;
-        color: #e2e8f0;
-        box-shadow: 0 18px 45px rgba(0, 0, 0, 0.7), 0 0 24px rgba(56, 189, 248, 0.2);
-        backdrop-filter: blur(10px);
-        display: none;
-        flex-direction: column;
-      }
-
-      #lumen-card.visivel {
-        display: flex;
-      }
-
-      .lumen-topo {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-bottom: 10px;
-      }
-
-      .lumen-identidade {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-
-      .lumen-titulo strong {
-        display: block;
-        font-size: 14px;
-        color: #fff;
-      }
-
-      .lumen-titulo span {
-        font-size: 11px;
-        color: #7dd3fc;
-      }
-
-      .lumen-icon-btn {
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        color: #cbd5e1;
-        border-radius: 8px;
-        padding: 5px 8px;
-        font-size: 11px;
-        cursor: pointer;
-      }
-
-      .lumen-icon-btn:hover {
-        border-color: #38bdf8;
-        color: #fff;
-      }
-
-      .lumen-fala-box {
-        background: rgba(7, 11, 20, 0.85);
-        border-left: 3px solid #38bdf8;
-        border-radius: 10px;
-        padding: 10px 12px;
-        font-size: 12.5px;
-        line-height: 1.45;
-        color: #f1f5f9;
-        margin-bottom: 10px;
-      }
-
-      .lumen-btn {
-        flex: 1;
-        min-width: 92px;
-        padding: 7px 9px;
-        border-radius: 9px;
-        border: 1px solid rgba(56, 189, 248, 0.35);
-        background: rgba(56, 189, 248, 0.14);
-        color: #e0f2fe;
-        font-size: 11.5px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-
-      .lumen-btn.ativo {
-        background: rgba(16, 185, 129, 0.24);
-        border-color: #10b981;
-        color: #a7f3d0;
-      }
-
-      .lumen-step-box {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        margin-top: 8px;
-        padding-top: 8px;
-        border-top: 1px solid rgba(255, 255, 255, 0.1);
-      }
-
-      .lumen-step-box input,
-      .lumen-step-box select {
-        background: #070b14;
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-radius: 8px;
-        padding: 7px 9px;
-        color: #fff;
-        font-size: 12px;
-        outline: none;
-      }
-    `;
-    document.head.appendChild(style);
-
-    const root = document.createElement("div");
-    root.id = "lumen-root";
-    root.setAttribute("translate", "no");
-    root.dataset.sentimento = state.sentimento;
-    root.innerHTML = `
-      <div id="lumen-balao-convite">
-        <div class="lumen-balao-titulo">✨ LÚMEN — Seu Amigo Assistente Pessoal</div>
-        <div class="lumen-balao-texto">
-          Quer configurar seu amigo assistente pessoal agora? Salvarei seu perfil neste navegador para adequar voz e respostas ao seu sexo e idade.
-        </div>
-        <div class="lumen-balao-botoes">
-          <button id="lumen-btn-sim-config" class="lumen-btn ativo" type="button">Sim, configurar</button>
-          <button id="lumen-btn-depois-config" class="lumen-btn" type="button">Depois</button>
-        </div>
-      </div>
-
-      <div id="lumen-eva-mini" title="LÚMEN — Clique nele para acordar e conversar">
-        ${templateRoboEvaExpressivo(false)}
-      </div>
-
-      <div id="lumen-card">
-        <div class="lumen-topo">
-          <div class="lumen-identidade">
-            ${templateRoboEvaExpressivo(true)}
-            <div class="lumen-titulo">
-              <strong>LÚMEN</strong>
-              <span id="lumen-status-texto">Configuração</span>
-            </div>
-          </div>
-          <button id="lumen-btn-fechar-config" class="lumen-icon-btn" type="button" title="Fechar">
-            —
-          </button>
-        </div>
-
-        <div id="lumen-fala" class="lumen-fala-box">
-          Configure seu perfil de sexo e idade.
-        </div>
-
-        <div id="lumen-step-container"></div>
-      </div>
-    `;
-
-    document.body.appendChild(root);
-
-    document.getElementById("lumen-btn-sim-config").addEventListener("click", () => {
-      definirSentimento("curioso");
-      state.etapaOnboarding = "sexo";
-      state.minimizado = false;
-      renderizarEtapaOuCard();
-    });
-
-    document.getElementById("lumen-btn-depois-config").addEventListener("click", adiarConviteTemporariamente);
-
-    document.getElementById("lumen-eva-mini").addEventListener("click", despertarRoboPorClique);
-
-    document.getElementById("lumen-btn-fechar-config").addEventListener("click", () => {
-      state.etapaOnboarding = "concluido";
-      state.minimizado = true;
-      renderizarEtapaOuCard();
-    });
-
-    let adiado = false;
-    try {
-      adiado = localStorage.getItem(STORAGE_KEY_ADIADO) === "1";
-    } catch (_) {}
-
-    if (!state.perfil.configurado && !adiado) {
-      state.etapaOnboarding = "convite";
-      state.minimizado = false;
-    } else {
-      state.etapaOnboarding = "concluido";
-      state.minimizado = true;
-      state.despertouNaSessao = false;
-      definirSentimento("calmo");
-    }
-
-    renderizarEtapaOuCard();
-  }
-
-  function renderizarEtapaOuCard() {
-    const balao = document.getElementById("lumen-balao-convite");
-    const miniEva = document.getElementById("lumen-eva-mini");
-    const card = document.getElementById("lumen-card");
-    const stepBox = document.getElementById("lumen-step-container");
-    const falaBox = document.getElementById("lumen-fala");
-
-    if (!balao || !miniEva || !card || !stepBox) return;
-
-    if (state.etapaOnboarding === "convite") {
-      balao.classList.add("visivel");
-      balao.style.display = "flex";
-      miniEva.classList.remove("visivel");
-      card.classList.remove("visivel");
-      card.style.display = "none";
-      return;
-    }
-
-    balao.classList.remove("visivel");
-    balao.style.display = "none";
-    atualizarBadgePerfil();
-
-    const emConfiguracao = state.etapaOnboarding === "sexo" || state.etapaOnboarding === "idade";
-
-    if (emConfiguracao) {
-      miniEva.classList.remove("visivel");
-      card.classList.add("visivel");
-      card.style.display = "flex";
-    } else {
-      card.classList.remove("visivel");
-      card.style.display = "none";
-      miniEva.classList.add("visivel");
-      stepBox.innerHTML = "";
-      return;
-    }
-
-    if (state.etapaOnboarding === "sexo") {
-      if (falaBox) falaBox.textContent = "Passo 1 de 2: Qual é o sexo para eu ajustar a voz e o tratamento?";
-      stepBox.innerHTML = `
-        <div class="lumen-step-box">
-          <input id="lumen-draft-nome" type="text" placeholder="Seu nome (opcional)" value="${state.perfil.nome === "Operador" ? "" : state.perfil.nome}" />
-          <select id="lumen-draft-sexo">
-            <option value="masculino" ${state.perfil.sexo === "masculino" ? "selected" : ""}>Masculino</option>
-            <option value="feminino" ${state.perfil.sexo === "feminino" ? "selected" : ""}>Feminino</option>
-          </select>
-          <button id="lumen-avancar-idade" class="lumen-btn ativo" type="button">Próximo: Idade →</button>
-        </div>
-      `;
-      document.getElementById("lumen-avancar-idade").addEventListener("click", () => {
-        const nomeInput = document.getElementById("lumen-draft-nome");
-        const sexoSelect = document.getElementById("lumen-draft-sexo");
-        state.rascunhoPerfil.nome = nomeInput ? nomeInput.value.trim() || "Operador" : "Operador";
-        state.rascunhoPerfil.sexo = sexoSelect ? sexoSelect.value : "masculino";
-        state.etapaOnboarding = "idade";
-        renderizarEtapaOuCard();
-      });
-      return;
-    }
-
-    if (state.etapaOnboarding === "idade") {
-      const idadeAtualSugerida = calcularIdadeAtual();
-      if (falaBox) falaBox.textContent = "Passo 2 de 2: Qual é a sua idade? Ao salvar, o painel não reaparece ao acordar.";
-      stepBox.innerHTML = `
-        <div class="lumen-step-box">
-          <input id="lumen-draft-idade" type="number" min="3" max="110" placeholder="Idade atual" value="${idadeAtualSugerida}" />
-          <button id="lumen-concluir-perfil" class="lumen-btn ativo" type="button">Salvar e Concluir</button>
-        </div>
-      `;
-      document.getElementById("lumen-concluir-perfil").addEventListener("click", () => {
-        const idadeVal = Number(document.getElementById("lumen-draft-idade").value) || 25;
-        const anoNascimento = new Date().getFullYear() - Math.max(3, Math.min(110, idadeVal));
-        salvarPerfilCompleto({
-          nome: state.rascunhoPerfil.nome,
-          sexo: state.rascunhoPerfil.sexo,
-          anoNascimento
-        });
-      });
-    }
-  }
-
-  function atualizarBadgePerfil() {
-    const root = document.getElementById("lumen-root");
-    const statusEl = document.getElementById("lumen-status-texto");
-    const miniEva = document.getElementById("lumen-eva-mini");
-    const idade = calcularIdadeAtual();
-    const emEspera = !state.despertouNaSessao;
-    const modo = emEspera
-      ? "Em espera"
-      : state.naoSeEnvolva
-        ? "Discreto"
-        : state.escutaAtiva
-          ? "Ouvindo"
-          : "Ativo";
-
-    if (root) {
-      root.classList.toggle("em-espera", emEspera);
-    }
-    if (statusEl) {
-      statusEl.textContent = `${modo} • ${state.perfil.nome} (${idade}a)`;
-    }
-    if (miniEva) {
-      miniEva.classList.toggle("ouvindo", state.despertouNaSessao && state.escutaAtiva && !state.naoSeEnvolva);
-      miniEva.classList.toggle("discreto", emEspera || state.naoSeEnvolva);
-      miniEva.title = `LÚMEN (${modo})`;
-    }
-  }
-
-  function falar(texto, langPrefix = "pt") {
-    const sentimento = detectarSentimentoTexto(texto);
-    if (sentimento === "feliz") {
-      ativarExpressaoOlhosFelizes(3400);
-    } else {
-      definirSentimento(sentimento);
-    }
-
-    if (/\b(tchau|até logo|ate logo|flw|falou)\b/i.test(texto)) {
-      acenarTchau(1800);
-    }
-
-    if (state.despertouNaSessao && !state.caminhandoNaTela && state.perfil.configurado && state.etapaOnboarding === "concluido") {
-      iniciarCaminhadaConversa(12000);
-    }
-
-    if (!("speechSynthesis" in window)) {
-      state.falando = true;
-      iniciarModulacaoBoca(texto);
-      setTimeout(() => {
-        state.falando = false;
-        pararModulacaoBoca();
-        if (state.despertouNaSessao) iniciarCaminhadaConversa(8000);
-      }, 2200);
-      return;
-    }
-
-    window.speechSynthesis.cancel();
-    pararModulacaoBoca();
-
-    const blocos = quebrarEmFrasesNaturais(texto);
-    if (!blocos.length) return;
-
-    const cfg = obterConfigVozEPostura();
-    const vozEscolhida = selecionarMelhorVoz(cfg.generoVozAlvo, langPrefix);
-
-    let ajusteRate = 0;
-    let ajustePitch = 0;
-    if (sentimento === "feliz") {
-      ajusteRate = 0.04;
-      ajustePitch = 0.03;
-    } else if (sentimento === "empatico" || sentimento === "calmo") {
-      ajusteRate = -0.04;
-      ajustePitch = -0.02;
-    } else if (sentimento === "pensativo") {
-      ajusteRate = -0.05;
-    }
-
-    const rateBase = Math.max(0.78, Math.min(1.18, cfg.rate + ajusteRate));
-    const pitchBase = Math.max(0.68, Math.min(1.32, cfg.pitch + ajustePitch));
-
-    state.falando = true;
-    clearTimeout(state.timerAutoMinimizar);
-    iniciarModulacaoBoca(texto);
-
-    blocos.forEach((trecho, idx) => {
-      const utter = new SpeechSynthesisUtterance(trecho);
-      if (vozEscolhida) utter.voice = vozEscolhida;
-      utter.lang = langPrefix === "pt" ? "pt-BR" : langPrefix;
-      utter.rate = Math.max(0.75, Math.min(1.2, rateBase + (idx % 2 === 0 ? 0.015 : -0.015)));
-      utter.pitch = Math.max(0.65, Math.min(1.35, pitchBase + (trecho.endsWith("?") ? 0.04 : 0)));
-
-      utter.onstart = () => {
-        state.falando = true;
-        iniciarModulacaoBoca(trecho);
-      };
-
-      utter.onboundary = () => {
-        if (!state.falando) return;
-        const aberturaSilaba = 0.25 + Math.random() * 0.75;
-        aplicarAberturaBoca(aberturaSilaba, state.sentimento === "feliz");
-      };
-
-      const finalizarSeUltimo = () => {
-        if (idx === blocos.length - 1) {
-          state.falando = false;
-          pararModulacaoBoca();
-          if (state.despertouNaSessao) iniciarCaminhadaConversa(9000);
-        }
-      };
-
-      utter.onend = finalizarSeUltimo;
-      utter.onerror = finalizarSeUltimo;
-
-      window.speechSynthesis.speak(utter);
-    });
-  }
-
-  function alternarModoNaoSeEnvolva(ativar) {
-    state.naoSeEnvolva = ativar;
-    definirSentimento(ativar ? "discreto" : "calmo");
-    atualizarBadgePerfil();
-
-    if (ativar) {
-      falar("Entendido. Não vou entrar na conversa e deixo sugestões quando terminarem.");
-      clearTimeout(state.timerAutoMinimizar);
-      state.timerAutoMinimizar = setTimeout(() => encerrarCaminhadaEMinimizar(), 3500);
-    } else {
-      state.despertouNaSessao = true;
-      gerarSugestaoPosConversa();
-    }
-  }
-
-  async function gerarSugestaoPosConversa() {
-    if (!state.contextoConversa.length) {
-      definirSentimento("curioso");
-      falar("Estou de volta e atento. Como posso ajudar?");
-      return;
-    }
-    const resumo = state.contextoConversa.slice(-6).join(" | ");
-    state.contextoConversa = [];
-    await responderComIA(
-      `A conversa humana terminou. Dê 2 sugestões práticas e diretas sobre: "${resumo}".`,
-      true
-    );
-  }
-
-  async function processarFalaCapturada(frase) {
-    if (!state.despertouNaSessao) return;
-
-    const limpa = frase.trim();
-    if (!limpa) return;
-
-    const lower = limpa.toLowerCase();
-    const chamouLumen = lower.includes("lúmen") || lower.includes("lumen");
-
-    if (lower.includes("tchau") || lower.includes("até logo") || lower.includes("ate logo")) {
-      acenarTchau(1900);
-      falar(`Tchau, ${state.perfil.nome}! Até a próxima.`);
-      setTimeout(() => encerrarCaminhadaEMinimizar(), 2200);
-      return;
-    }
-
-    if (chamouLumen && (lower.includes("não se envolva") || lower.includes("nao se envolva") || lower.includes("fica quieto"))) {
-      alternarModoNaoSeEnvolva(true);
-      return;
-    }
-
-    if (chamouLumen && (lower.includes("pode falar") || lower.includes("o que você acha") || lower.includes("o que voce acha"))) {
-      if (state.naoSeEnvolva) {
-        alternarModoNaoSeEnvolva(false);
-        return;
-      }
-    }
-
-    if (state.naoSeEnvolva) {
-      state.contextoConversa.push(limpa);
-      clearTimeout(state.timerFimConversa);
-      state.timerFimConversa = setTimeout(() => {
-        if (state.naoSeEnvolva && state.contextoConversa.length > 0) {
-          state.naoSeEnvolva = false;
-          definirSentimento("pensativo");
-          atualizarBadgePerfil();
-          gerarSugestaoPosConversa();
-        }
-      }, 12000);
-      return;
-    }
-
-    if (chamouLumen) {
-      ativarExpressaoOlhosFelizes(3200);
-    }
-
-    if (lower.includes("mapa") || lower.includes("rota para") || lower.includes("como chegar")) {
-      const destino = limpa.replace(/l[úu]men|abrir|mapa|rota para|como chegar/gi, "").trim();
-      definirSentimento("curioso");
-      if (destino) {
-        window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destino)}`, "_blank");
-        falar(`Abrindo o mapa para ${destino}.`);
-      } else {
-        window.open("https://www.google.com/maps", "_blank");
-        falar("Abrindo o Google Maps.");
-      }
-      return;
-    }
-
-    if (lower.includes("pesquise") || lower.includes("buscar na internet")) {
-      const termo = limpa.replace(/l[úu]men|pesquise|buscar na internet/gi, "").trim();
-      definirSentimento("curioso");
-      if (termo) {
-        window.open(`https://www.google.com/search?q=${encodeURIComponent(termo)}`, "_blank");
-        falar(`Pesquisando ${termo}.`);
-      }
-      return;
-    }
-
-    if (chamouLumen && (lower.includes("crie um jogo") || lower.includes("criar jogo") || lower.includes("faça um jogo"))) {
-      const campo = document.getElementById("campoPrompt");
-      const btnCriar = document.getElementById("btnCriar");
-      if (campo && btnCriar) {
-        campo.value = limpa.replace(/l[úu]men[,\s]*/gi, "");
-        ativarExpressaoOlhosFelizes(3200);
-        falar("Enviando comando para o Núcleo IA.");
-        btnCriar.click();
-        return;
-      }
-    }
-
-    const parecePergunta = limpa.endsWith("?") || /\b(como|qual|quem|onde|por que|traduz|ajuda|saída|solução)\b/i.test(limpa);
-    if (chamouLumen || parecePergunta) {
-      if (!chamouLumen) {
-        definirSentimento("curioso");
-      }
-      await responderComIA(limpa, false);
-    } else {
-      state.contextoConversa.push(limpa);
-    }
-  }
-
-  async function responderComIA(mensagemUsuario, isSugestaoPosConversa) {
-    const cfg = obterConfigVozEPostura();
-    definirSentimento("pensativo");
-    iniciarCaminhadaConversa(14000);
-
-    const instrucao = `Você é LÚMEN, assistente virtual do Núcleo IA.
-Perfil: Nome "${state.perfil.nome}", ${cfg.estilo}.
-Responda no mesmo idioma ou no idioma pedido, de forma curta (até 2-3 frases) e útil.
-${isSugestaoPosConversa ? "Dê sugestões sobre a conversa encerrada." : ""}
-Mensagem: ${mensagemUsuario}`;
-
-    try {
-      const resp = await fetch("/api/gerar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: instrucao, mode: "free" })
-      });
-      const dados = await resp.json();
-      const texto = (dados.reply || dados.text || dados.code || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      falar(texto ? texto.slice(0, 380) : "Não recebi resposta do servidor agora.");
-    } catch (_) {
-      definirSentimento("empatico");
-      falar("Estou sem acesso ao servidor no momento.");
-    }
-  }
-
-  function iniciarEscutaContinua(silenciosoSeBloqueado = false) {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      if (!silenciosoSeBloqueado) {
-        falar("Seu navegador não suporta reconhecimento de voz.");
-      }
-      return;
-    }
-
-    if (state.recognition) {
-      try {
-        state.recognition.onend = null;
-        state.recognition.stop();
-      } catch (_) {}
-      state.recognition = null;
-    }
-
-    state.escutaAtiva = true;
-    atualizarBadgePerfil();
-
-    const rec = new SpeechRecognition();
-    rec.lang = "pt-BR";
-    rec.continuous = true;
-    rec.interimResults = true;
-
-    rec.onresult = (event) => {
-      if (!state.despertouNaSessao) return;
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        const transcricao = (res[0] && res[0].transcript ? res[0] : "").trim();
-        if (!transcricao) continue;
-
-        const lower = transcricao.toLowerCase();
-        const chamouLumen = lower.includes("lúmen") || lower.includes("lumen");
-
-        if (chamouLumen && transcricao !== state.ultimaFraseAcionada && transcricao.split(/\s+/).length >= 2) {
-          state.ultimaFraseAcionada = transcricao;
-          processarFalaCapturada(transcricao);
-          setTimeout(() => {
-            if (state.ultimaFraseAcionada === transcricao) state.ultimaFraseAcionada = "";
-          }, 2500);
-          continue;
-        }
-
-        if (res.isFinal && transcricao !== state.ultimaFraseAcionada) {
-          state.ultimaFraseAcionada = transcricao;
-          processarFalaCapturada(transcricao);
-          setTimeout(() => {
-            if (state.ultimaFraseAcionada === transcricao) state.ultimaFraseAcionada = "";
-          }, 2000);
-        }
-      }
-    };
-
-    rec.onerror = (event) => {
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        state.escutaAtiva = false;
-        atualizarBadgePerfil();
-        if (!silenciosoSeBloqueado) {
-          alert("Permissão de microfone bloqueada no navegador. Libere o microfone na barra de endereço.");
-        }
-      }
-    };
-
-    rec.onend = () => {
-      if (state.escutaAtiva && state.despertouNaSessao) {
-        setTimeout(() => {
-          if (!state.escutaAtiva || !state.despertouNaSessao) return;
-          try {
-            rec.start();
-          } catch (_) {}
-        }, 250);
-      }
-    };
-
-    state.recognition = rec;
-    try {
-      rec.start();
-    } catch (_) {}
-  }
-
-  function alternarEscutaContinua() {
-    if (state.escutaAtiva) {
-      state.escutaAtiva = false;
-      if (state.recognition) {
-        try {
-          state.recognition.stop();
-        } catch (_) {}
-      }
-      atualizarBadgePerfil();
-      return;
-    }
-
-    state.despertouNaSessao = true;
-    iniciarEscutaContinua(false);
-    ativarExpressaoOlhosFelizes(3400);
-    const saudacao = obterSaudacaoPorHora();
-    falar(`${saudacao}, ${state.perfil.nome}! Em que posso ajudar, pode contar comigo.`);
-  }
-
-  if (document.readyState === "loading") {
-    window.addEventListener("DOMContentLoaded", injetarEstilosEInterface);
-  } else {
-    injetarEstilosEInterface();
-  }
-})();
