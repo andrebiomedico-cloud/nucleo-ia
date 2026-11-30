@@ -16,7 +16,7 @@ export async function onRequestPost(context) {
     if (isImage) {
       let enhancedPrompt = prompt;
       if (env.GEMINI_API_KEY) {
-        const visionModels = ["gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+        const visionModels = ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
         for (const m of visionModels) {
           try {
             const res = await fetch(
@@ -24,6 +24,7 @@ export async function onRequestPost(context) {
               {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
+                signal: AbortSignal.timeout(12000),
                 body: JSON.stringify({
                   contents: [{
                     parts: [{
@@ -68,8 +69,8 @@ Regras obrigatórias:
 
     if (env.GEMINI_API_KEY) {
       const geminiCandidates = mode === "pro"
-        ? ["gemini-3.8-flash", "gemini-2.5-pro", "gemini-2.0-flash"]
-        : ["gemini-3.8-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"];
+        ? ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+        : ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
 
       for (const geminiModel of geminiCandidates) {
         try {
@@ -78,6 +79,7 @@ Regras obrigatórias:
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
+              signal: AbortSignal.timeout(15000),
               body: JSON.stringify({
                 systemInstruction: { parts: [{ text: systemPrompt }] },
                 contents: [{ parts: [{ text: `Crie agora: ${prompt}` }] }],
@@ -86,7 +88,15 @@ Regras obrigatórias:
             }
           );
 
-          const data = await res.json();
+          const rawText = await res.text();
+          let data;
+          try {
+            data = JSON.parse(rawText);
+          } catch {
+            debugErrors.push(`${geminiModel} retornou resposta não-JSON (${res.status}): ${rawText.slice(0, 120)}`);
+            continue;
+          }
+
           if (res.ok) {
             let code = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
             code = code.replace(/^```html\s*/i, "").replace(/```\s*$/i, "").trim();
@@ -110,43 +120,41 @@ Regras obrigatórias:
     }
 
     if (env.GROQ_API_KEY) {
-      const groqModels = ["llama-3.1-8b-instant", "gemma2-9b-it", "mixtral-8x7b-32768"];
-      for (const groqModel of groqModels) {
-        try {
-          const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": `Bearer ${env.GROQ_API_KEY}`
-            },
-            body: JSON.stringify({
-              model: groqModel,
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: `Crie agora: ${prompt}` }
-              ],
-              temperature: 0.7
-            })
-          });
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${env.GROQ_API_KEY}`
+          },
+          signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({
+            model: "llama-3.3-70b-versatile",
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: `Crie agora: ${prompt}` }
+            ],
+            temperature: 0.7
+          })
+        });
 
-          const data = await res.json();
-          if (res.ok) {
-            let code = data?.choices?.[0]?.message?.content || "";
-            code = code.replace(/^```html\s*/i, "").replace(/```\s*$/i, "").trim();
-            if (code.includes("<html")) {
-              return new Response(JSON.stringify({
-                type: "code",
-                provider: `Groq ${groqModel}`,
-                code
-              }), { headers: { "Content-Type": "application/json" } });
-            }
-            debugErrors.push(`${groqModel} respondeu sem HTML.`);
-          } else {
-            debugErrors.push(`${groqModel} (${res.status}): ${data?.error?.message || "Erro"}`);
+        const data = await res.json();
+        if (res.ok) {
+          let code = data?.choices?.[0]?.message?.content || "";
+          code = code.replace(/^```html\s*/i, "").replace(/```\s*$/i, "").trim();
+          if (code.includes("<html")) {
+            return new Response(JSON.stringify({
+              type: "code",
+              provider: "Groq Llama 3.3 70B",
+              code
+            }), { headers: { "Content-Type": "application/json" } });
           }
-        } catch (err) {
-          debugErrors.push(`${groqModel} Falha: ${err.message}`);
+          debugErrors.push("Groq respondeu sem HTML.");
+        } else {
+          debugErrors.push(`Groq (${res.status}): ${data?.error?.message || "Erro"}`);
         }
+      } catch (err) {
+        debugErrors.push(`Groq Falha: ${err.message}`);
       }
     } else {
       debugErrors.push("GROQ_API_KEY ausente na Cloudflare.");
