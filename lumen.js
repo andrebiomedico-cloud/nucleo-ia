@@ -5,15 +5,15 @@
   const STORAGE_KEY_ADIADO = "lumen_convite_adiado_v1";
 
   const state = {
-    escutaAtiva: false,
+    escutaAtiva: true,
     escutaRodandoAgora: false,
     pausadoPorFala: false,
     naoSeEnvolva: false,
     falando: false,
     surpreso: false,
+    conversandoAtivo: false,
     minimizado: true,
-    despertouNaSessao: false,
-    caminhandoNaTela: false,
+    despertouNaSessao: true,
     visaoAtiva: false,
     streamCamera: null,
     videoCamera: null,
@@ -23,25 +23,21 @@
     ultimoHumorVisual: null,
     sentimento: "calmo",
     statusMicDiagnostico: "",
-    posX: 0,
-    posY: 0,
-    velX: 1.35,
-    velY: 0.95,
-    evasaoX: 0,
-    evasaoY: 0,
-    ultimoMouseX: null,
-    ultimoMouseY: null,
-    rafCaminhada: null,
-    timerPasso: null,
+    rotX: 0,
+    rotY: 0,
+    deslocX: 0,
+    deslocY: 0,
+    timerPiscada: null,
+    timerPosturaConversa: null,
     timerBocaFala: null,
     timerRestartEscuta: null,
     timerSurpresa: null,
+    timerAlegriaGiro: null,
     ultimaReacaoSurpresaMs: 0,
     recognition: null,
     ultimaFraseAcionada: "",
     contextoConversa: [],
     timerFimConversa: null,
-    timerAutoMinimizar: null,
     timerTchau: null,
     timerOlhosFelizes: null,
     vozesDisponiveis: [],
@@ -84,6 +80,81 @@
     return "Boa madrugada";
   }
 
+  function aplicarTransform3D(rx = 0, ry = 0, dx = 0, dy = 0) {
+    const figura = document.querySelector("#lumen-eva-mini .eva-figura");
+    if (!figura) return;
+    figura.style.transform = `translate3d(${Math.round(dx)}px, ${Math.round(dy)}px, 0) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
+  }
+
+  function dispararPuloEGiroFeliz(duracaoMs = 1250) {
+    const root = document.getElementById("lumen-root");
+    if (!root) return;
+    root.classList.remove("pular-girar-3d");
+    void root.offsetWidth;
+    root.classList.add("pular-girar-3d");
+
+    clearTimeout(state.timerAlegriaGiro);
+    state.timerAlegriaGiro = setTimeout(() => {
+      const r = document.getElementById("lumen-root");
+      if (r) r.classList.remove("pular-girar-3d");
+    }, duracaoMs);
+  }
+
+  function iniciarPiscarNatural() {
+    clearTimeout(state.timerPiscada);
+    const agendarProxima = () => {
+      const proximoMs = 3400 + Math.round(Math.random() * 3200);
+      state.timerPiscada = setTimeout(() => {
+        const root = document.getElementById("lumen-root");
+        if (root && !root.classList.contains("surpresa-ouvindo")) {
+          root.classList.add("piscando-3d");
+          setTimeout(() => {
+            const r = document.getElementById("lumen-root");
+            if (r) r.classList.remove("piscando-3d");
+          }, 160);
+        }
+        agendarProxima();
+      }, proximoMs);
+    };
+    agendarProxima();
+  }
+
+  function ativarMovimentoDuranteConversa(duracaoMs = 4200) {
+    const root = document.getElementById("lumen-root");
+    if (!root) return;
+
+    state.conversandoAtivo = true;
+    root.classList.add("em-conversa-3d");
+
+    const angle = Math.random() * Math.PI * 2;
+    state.rotY = Math.sin(angle) * 14;
+    state.rotX = state.sentimento === "empatico" ? -12 : Math.cos(angle) * 7;
+    state.deslocX = Math.cos(angle) * 6;
+    state.deslocY = state.sentimento === "empatico" ? 5 : Math.sin(angle) * 4;
+    aplicarTransform3D(state.rotX, state.rotY, state.deslocX, state.deslocY);
+
+    clearTimeout(state.timerPosturaConversa);
+    state.timerPosturaConversa = setTimeout(() => {
+      if (!state.falando && !state.surpreso) {
+        pararMovimentoConversa();
+      }
+    }, duracaoMs);
+  }
+
+  function pararMovimentoConversa() {
+    clearTimeout(state.timerPosturaConversa);
+    state.conversandoAtivo = false;
+    state.rotX = state.sentimento === "empatico" ? -10 : 0;
+    state.rotY = 0;
+    state.deslocX = 0;
+    state.deslocY = state.sentimento === "empatico" ? 5 : 0;
+    const root = document.getElementById("lumen-root");
+    if (root) {
+      root.classList.remove("em-conversa-3d");
+    }
+    aplicarTransform3D(state.rotX, state.rotY, state.deslocX, state.deslocY);
+  }
+
   function tocarSomSurpresa() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -113,6 +184,7 @@
 
     state.surpreso = true;
     root.classList.add("surpresa-ouvindo");
+    ativarMovimentoDuranteConversa(2400);
     tocarSomSurpresa();
 
     const boca = root.querySelector(".eva-sorriso");
@@ -123,7 +195,7 @@
       boca.style.background = "rgba(34, 211, 238, 0.42)";
       boca.style.borderRadius = "50%";
       boca.style.opacity = "1";
-      boca.style.transform = "scale(1.12)";
+      boca.style.transform = "translateZ(8px) scale(1.12)";
     }
 
     clearTimeout(state.timerSurpresa);
@@ -142,6 +214,9 @@
           b.style.opacity = "";
           b.style.transform = "";
         }
+      }
+      if (!state.falando) {
+        pararMovimentoConversa();
       }
     }, duracaoMs);
   }
@@ -261,6 +336,7 @@
       state.ultimoHumorVisual = humorDetectado;
       if (humorDetectado === "feliz") {
         ativarExpressaoOlhosFelizes(3000);
+        dispararPuloEGiroFeliz(1250);
       } else {
         definirSentimento(humorDetectado);
       }
@@ -283,19 +359,19 @@
       boca.style.borderLeft = "none";
       boca.style.borderRight = "none";
       boca.style.borderBottom = "2px solid rgba(103, 232, 249, 0.9)";
-      boca.style.transform = "scaleY(1)";
+      boca.style.transform = "translateZ(6px) scaleY(1)";
       return;
     }
 
-    const alturaPx = Math.round(4 + a * 7.5);
-    const larguraPx = Math.round((modoFeliz ? 13 : 10) + a * 5);
+    const alturaPx = Math.round(4 + a * 8);
+    const larguraPx = Math.round((modoFeliz ? 13 : 10) + a * 5.5);
     boca.style.width = `${larguraPx}px`;
     boca.style.height = `${alturaPx}px`;
     boca.style.border = "2px solid #67e8f9";
     boca.style.background = a > 0.45 ? "rgba(34, 211, 238, 0.36)" : "rgba(34, 211, 238, 0.16)";
     boca.style.borderRadius = a > 0.6 ? "7px 7px 11px 11px" : "999px";
     boca.style.opacity = "1";
-    boca.style.transform = `scaleY(${(0.85 + a * 0.35).toFixed(2)})`;
+    boca.style.transform = `translateZ(7px) scaleY(${(0.85 + a * 0.35).toFixed(2)})`;
   }
 
   function iniciarModulacaoBoca(textoRef = "", rateRef = 1) {
@@ -318,6 +394,11 @@
       const variacao = (Math.random() - 0.5) * 0.22;
       const abertura = Math.max(0.08, Math.min(1, base + variacao + enfaseExtra));
       aplicarAberturaBoca(abertura, state.sentimento === "feliz");
+      if (state.conversandoAtivo && !root.classList.contains("pular-girar-3d")) {
+        state.rotY = Math.sin(passo * 0.75) * 14;
+        state.rotX = state.sentimento === "empatico" ? -12 : Math.cos(passo * 0.55) * 6;
+        aplicarTransform3D(state.rotX, state.rotY, state.deslocX, state.deslocY);
+      }
       passo += 1;
     };
 
@@ -371,9 +452,12 @@
 
     state.etapaOnboarding = "concluido";
     state.minimizado = true;
-    state.despertouNaSessao = false;
+    state.escutaAtiva = true;
+    state.despertouNaSessao = true;
+    pararMovimentoConversa();
     definirSentimento("calmo");
     renderizarEtapaOuCard();
+    iniciarEscutaContinua(true);
   }
 
   function adiarConviteTemporariamente() {
@@ -382,22 +466,25 @@
     } catch (_) {}
     state.etapaOnboarding = "concluido";
     state.minimizado = true;
-    state.despertouNaSessao = false;
+    state.escutaAtiva = true;
+    state.despertouNaSessao = true;
+    pararMovimentoConversa();
     definirSentimento("calmo");
     renderizarEtapaOuCard();
+    iniciarEscutaContinua(true);
   }
 
   function despertarRoboPorClique() {
     state.despertouNaSessao = true;
     state.escutaAtiva = true;
     state.pausadoPorFala = false;
-    state.statusMicDiagnostico = "Iniciando mic...";
     state.minimizado = true;
     ativarExpressaoOlhosFelizes(3800);
+    dispararPuloEGiroFeliz(1250);
     renderizarEtapaOuCard();
     tocarSomSalto();
     acenarTchau(1700);
-    iniciarCaminhadaConversa();
+    ativarMovimentoDuranteConversa(4200);
 
     const saudacao = obterSaudacaoPorHora();
     falar(`Oi, ${state.perfil.nome}! ${saudacao}! Em que posso ajudar, pode contar comigo.`, "pt", () => {
@@ -553,7 +640,7 @@
     if (/\b(parabéns|parabens|ótimo|otimo|legal|incrível|incrivel|feliz|alegria|boa|sucesso|adorei|tchau|até logo|ate logo|bom dia|boa tarde|boa noite|boa madrugada|pode contar comigo|em que posso ajudar)\b/.test(t)) {
       return "feliz";
     }
-    if (/\b(difícil|dificil|problema|erro|triste|preocup|cansaço|cansaco|falha|duro|pesado)\b/.test(t)) {
+    if (/\b(difícil|dificil|problema|erro|triste|preocup|cansaço|cansaco|falha|duro|pesado|sinto muito|lamento)\b/.test(t)) {
       return "empatico";
     }
     if (/\b(como|qual|onde|por que|por quê|será|sera|explora|curios|descobrir|mapa|pesquis)\b|\?/.test(t)) {
@@ -573,6 +660,9 @@
     if (state.sentimento !== "feliz") {
       root.classList.remove("alegre-falando");
     }
+    if (!state.conversandoAtivo && !state.falando && !state.surpreso) {
+      pararMovimentoConversa();
+    }
   }
 
   function acenarTchau(duracaoMs = 1700) {
@@ -586,194 +676,37 @@
     }, duracaoMs);
   }
 
-  document.addEventListener("mousemove", (ev) => {
-    const mx = ev.clientX;
-    const my = ev.clientY;
-
-    if (state.ultimoMouseX !== null && state.ultimoMouseY !== null && state.despertouNaSessao) {
-      const dx = mx - state.ultimoMouseX;
-      const dy = my - state.ultimoMouseY;
-
-      if (Math.hypot(dx, dy) > 1.5) {
-        state.evasaoX = Math.max(-7.5, Math.min(7.5, state.evasaoX - dx * 0.24));
-        state.evasaoY = Math.max(-7.5, Math.min(7.5, state.evasaoY - dy * 0.24));
-      }
-    }
-
-    state.ultimoMouseX = mx;
-    state.ultimoMouseY = my;
-
-    const root = document.getElementById("lumen-root");
-    if (!root || state.etapaOnboarding !== "concluido" || !state.despertouNaSessao) return;
-
-    const r = root.getBoundingClientRect();
-    const centroX = r.left + r.width / 2;
-    const centroY = r.top + r.height / 2;
-    const distX = centroX - mx;
-    const distY = centroY - my;
-    const dist = Math.hypot(distX, distY);
-
-    if (dist < 190 && dist > 1) {
-      if (!state.caminhandoNaTela && state.perfil.configurado) {
-        iniciarCaminhadaConversa();
-      }
-      const forca = ((190 - dist) / 190) * 4.5;
-      state.evasaoX += (distX / dist) * forca;
-      state.evasaoY += (distY / dist) * forca;
-    }
-  });
-
-  function aplicarPosicaoCaminhada() {
-    const root = document.getElementById("lumen-root");
-    if (!root) return;
-    root.style.transform = `translate3d(${Math.round(state.posX)}px, ${Math.round(state.posY)}px, 0)`;
-  }
-
-  function iniciarCaminhadaConversa() {
-    const root = document.getElementById("lumen-root");
-    if (!root || !state.despertouNaSessao) return;
-
-    clearTimeout(state.timerAutoMinimizar);
-
-    if (!state.caminhandoNaTela) {
-      const alvoX = -(Math.max(120, window.innerWidth * 0.25));
-      const alvoY = -(Math.max(70, window.innerHeight * 0.18));
-      state.posX = alvoX;
-      state.posY = alvoY;
-      state.velX = (Math.random() > 0.5 ? 1 : -1) * 1.15;
-      state.velY = (Math.random() > 0.5 ? 1 : -1) * 0.8;
-      state.evasaoX = 0;
-      state.evasaoY = 0;
-      state.caminhandoNaTela = true;
-      root.classList.add("caminhando");
-      aplicarPosicaoCaminhada();
-    }
-
-    const passoAnimacao = () => {
-      if (!state.caminhandoNaTela || !state.despertouNaSessao || !state.escutaAtiva) return;
-      const r = root.getBoundingClientRect();
-      const largura = r.width || 90;
-      const altura = r.height || 130;
-
-      const minX = -(window.innerWidth - largura - 24);
-      const maxX = 0;
-      const minY = -(window.innerHeight - altura - 24);
-      const maxY = 0;
-
-      const vxTotal = state.velX + state.evasaoX;
-      const vyTotal = state.velY + state.evasaoY;
-
-      state.posX += vxTotal;
-      state.posY += vyTotal;
-
-      state.evasaoX *= 0.88;
-      state.evasaoY *= 0.88;
-
-      if (state.posX <= minX) {
-        state.posX = minX;
-        state.velX = Math.abs(state.velX);
-        state.evasaoX = Math.abs(state.evasaoX) * 0.5;
-      } else if (state.posX >= maxX) {
-        state.posX = maxX;
-        state.velX = -Math.abs(state.velX);
-        state.evasaoX = -Math.abs(state.evasaoX) * 0.5;
-      }
-
-      if (state.posY <= minY) {
-        state.posY = minY;
-        state.velY = Math.abs(state.velY);
-        state.evasaoY = Math.abs(state.evasaoY) * 0.5;
-      } else if (state.posY >= maxY) {
-        state.posY = maxY;
-        state.velY = -Math.abs(state.velY);
-        state.evasaoY = -Math.abs(state.evasaoY) * 0.5;
-      }
-
-      aplicarPosicaoCaminhada();
-      state.rafCaminhada = requestAnimationFrame(passoAnimacao);
-    };
-
-    cancelAnimationFrame(state.rafCaminhada);
-    state.rafCaminhada = requestAnimationFrame(passoAnimacao);
-
-    clearInterval(state.timerPasso);
-    state.timerPasso = setInterval(() => {
-      if (!state.caminhandoNaTela) return;
-      state.velX = (Math.random() > 0.5 ? 1 : -1) * (0.9 + Math.random() * 0.5);
-      state.velY = (Math.random() > 0.5 ? 1 : -1) * (0.65 + Math.random() * 0.4);
-    }, 2600);
-  }
-
-  function encerrarCaminhadaEMinimizar() {
-    state.caminhandoNaTela = false;
-    state.despertouNaSessao = false;
-    state.escutaAtiva = false;
-    state.escutaRodandoAgora = false;
-    state.pausadoPorFala = false;
-    state.falando = false;
-    state.surpreso = false;
-    state.statusMicDiagnostico = "";
-    state.evasaoX = 0;
-    state.evasaoY = 0;
-    clearTimeout(state.timerRestartEscuta);
-    clearTimeout(state.timerSurpresa);
-    cancelAnimationFrame(state.rafCaminhada);
-    clearInterval(state.timerPasso);
-    pararModulacaoBoca();
-    pararVisaoCameraFrontal();
-
-    if ("speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch (_) {}
-    }
-
-    if (state.recognition) {
-      try {
-        state.recognition.onend = null;
-        state.recognition.onerror = null;
-        state.recognition.onresult = null;
-        state.recognition.onstart = null;
-        state.recognition.stop();
-      } catch (_) {}
-      state.recognition = null;
-    }
-
-    const root = document.getElementById("lumen-root");
-    if (root) {
-      root.classList.remove("caminhando");
-      root.classList.remove("alegre-falando");
-      root.classList.remove("surpresa-ouvindo");
-      root.style.transform = "translate3d(0px, 0px, 0)";
-    }
-    state.posX = 0;
-    state.posY = 0;
-
-    if (state.perfil.configurado && state.etapaOnboarding === "concluido") {
-      state.minimizado = true;
-      definirSentimento("calmo");
-      renderizarEtapaOuCard();
+  function manterEscutaSempreAtiva() {
+    state.escutaAtiva = true;
+    state.despertouNaSessao = true;
+    state.minimizado = true;
+    definirSentimento("calmo");
+    renderizarEtapaOuCard();
+    if (!state.falando && !state.escutaRodandoAgora) {
+      iniciarEscutaContinua(true);
     }
   }
 
-  function templateRoboEvaExpressivo(modoBadge = false) {
+  function templateRoboEva3D(modoBadge = false) {
     return `
-      <div class="eva-figura ${modoBadge ? "eva-badge" : ""}">
-        <div class="eva-cabeca">
-          <div class="eva-visor">
-            <div class="eva-olhos-linha">
-              <span class="eva-olho esq"></span>
-              <span class="eva-olho dir"></span>
+      <div class="eva-cena-3d ${modoBadge ? "cena-badge" : ""}">
+        <div class="eva-figura ${modoBadge ? "eva-badge" : ""}">
+          <div class="eva-cabeca">
+            <div class="eva-visor">
+              <div class="eva-olhos-linha">
+                <span class="eva-olho esq"></span>
+                <span class="eva-olho dir"></span>
+              </div>
+              <span class="eva-sorriso"></span>
             </div>
-            <span class="eva-sorriso"></span>
           </div>
-        </div>
-        <div class="eva-corpo-linha">
-          <span class="eva-braco esq"></span>
-          <div class="eva-tronco">
-            <span class="eva-anel"></span>
+          <div class="eva-corpo-linha">
+            <span class="eva-braco esq"></span>
+            <div class="eva-tronco">
+              <span class="eva-anel"></span>
+            </div>
+            <span class="eva-braco dir"></span>
           </div>
-          <span class="eva-braco dir"></span>
         </div>
       </div>
     `;
@@ -794,7 +727,15 @@
         flex-direction: column-reverse;
         align-items: flex-end;
         gap: 10px;
-        will-change: transform;
+      }
+
+      .eva-cena-3d {
+        perspective: 760px;
+        transform-style: preserve-3d;
+      }
+
+      .eva-cena-3d.cena-badge {
+        perspective: 360px;
       }
 
       #lumen-eva-mini {
@@ -804,11 +745,11 @@
         cursor: pointer;
         user-select: none;
         transition: transform 0.2s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.2s ease;
-        filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.72));
+        filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.75));
       }
 
       #lumen-eva-mini:hover {
-        transform: translateY(-4px) scale(1.06);
+        transform: translateY(-3px) scale(1.04);
       }
 
       #lumen-eva-mini.visivel {
@@ -824,24 +765,57 @@
         display: flex;
         flex-direction: column;
         align-items: center;
-        animation: evaFlutuar 3.2s ease-in-out infinite;
+        transform-style: preserve-3d;
+        transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      #lumen-root.pular-girar-3d #lumen-eva-mini .eva-figura {
+        animation: lumenPularEGirar3D 1.15s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      @keyframes lumenPularEGirar3D {
+        0% {
+          transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg);
+        }
+        35% {
+          transform: translate3d(0, -24px, 18px) rotateX(12deg) rotateY(150deg);
+        }
+        75% {
+          transform: translate3d(0, -10px, 8px) rotateX(-6deg) rotateY(320deg);
+        }
+        100% {
+          transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(360deg);
+        }
       }
 
       .eva-cabeca {
-        width: 64px;
-        height: 48px;
-        background: radial-gradient(circle at 32% 24%, #ffffff 0%, #f1f5f9 58%, #cbd5e1 100%);
-        border-radius: 32px 32px 24px 24px;
+        width: 66px;
+        height: 50px;
+        background:
+          radial-gradient(circle at 28% 20%, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 249, 0.95) 52%, rgba(148, 163, 184, 0.95) 100%);
+        border-radius: 33px 33px 24px 24px;
         border: 1px solid rgba(255, 255, 255, 0.95);
         display: flex;
         align-items: center;
         justify-content: center;
-        box-shadow: inset 0 -4px 9px rgba(148, 163, 184, 0.35), 0 6px 14px rgba(0, 0, 0, 0.25);
-        transition: transform 0.16s ease;
+        transform: translateZ(14px);
+        box-shadow:
+          inset 0 -6px 12px rgba(100, 116, 139, 0.42),
+          inset 2px 3px 8px rgba(255, 255, 255, 0.95),
+          0 10px 18px rgba(0, 0, 0, 0.35);
+        transition: transform 0.2s ease;
+      }
+
+      #lumen-root[data-sentimento="empatico"] .eva-cabeca {
+        transform: translateZ(10px) translateY(5px) rotateX(-16deg) rotateZ(-4deg);
+      }
+
+      #lumen-root[data-sentimento="empatico"] .eva-corpo-linha {
+        transform: translateZ(4px) translateY(4px) rotateX(-10deg);
       }
 
       #lumen-root.surpresa-ouvindo .eva-cabeca {
-        transform: translateY(-4px) scale(1.05);
+        transform: translateZ(20px) translateY(-4px) scale(1.06);
       }
 
       #lumen-root.surpresa-ouvindo .eva-olho {
@@ -850,29 +824,32 @@
         border-radius: 50%;
         background: #a5f3fc;
         box-shadow: 0 0 14px #67e8f9, 0 0 26px rgba(165, 243, 252, 0.95);
-        transform: scale(1.18);
+        transform: translateZ(6px) scale(1.18);
       }
 
       #lumen-root.surpresa-ouvindo .eva-braco.esq {
-        transform: rotate(24deg) translateY(-2px);
+        transform: translateZ(10px) rotate(24deg) translateY(-2px);
       }
 
       #lumen-root.surpresa-ouvindo .eva-braco.dir {
-        transform: rotate(-24deg) translateY(-2px);
+        transform: translateZ(10px) rotate(-24deg) translateY(-2px);
       }
 
       .eva-visor {
-        width: 48px;
-        height: 28px;
-        background: linear-gradient(180deg, #050b14, #0b192c);
+        width: 50px;
+        height: 30px;
+        background: linear-gradient(165deg, #0b192c 0%, #050b14 65%, #020617 100%);
         border-radius: 16px;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 3px;
-        border: 1px solid rgba(56, 189, 248, 0.4);
-        box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8);
+        border: 1px solid rgba(125, 211, 252, 0.55);
+        transform: translateZ(6px);
+        box-shadow:
+          inset 0 2px 8px rgba(0, 0, 0, 0.9),
+          0 2px 6px rgba(15, 23, 42, 0.5);
       }
 
       .eva-olhos-linha {
@@ -880,6 +857,7 @@
         align-items: center;
         justify-content: center;
         gap: 9px;
+        transform: translateZ(4px);
       }
 
       .eva-olho {
@@ -888,7 +866,13 @@
         border-radius: 999px;
         background: #22d3ee;
         box-shadow: 0 0 10px #22d3ee, 0 0 18px rgba(34, 211, 238, 0.75);
-        transition: all 0.16s ease;
+        transition: all 0.14s ease;
+      }
+
+      #lumen-root.piscando-3d .eva-olho {
+        height: 1.5px;
+        transform: scaleY(0.25);
+        opacity: 0.7;
       }
 
       .eva-sorriso {
@@ -897,6 +881,7 @@
         border-bottom: 2px solid rgba(103, 232, 249, 0.85);
         border-radius: 0 0 10px 10px;
         opacity: 0.75;
+        transform: translateZ(4px);
         transition: width 0.08s ease, height 0.08s ease, border-radius 0.08s ease, background 0.08s ease, transform 0.08s ease;
       }
 
@@ -947,7 +932,7 @@
       }
 
       #lumen-root[data-sentimento="curioso"] .eva-cabeca {
-        transform: rotate(-6deg);
+        transform: translateZ(14px) rotate(-6deg);
       }
 
       #lumen-root[data-sentimento="curioso"] .eva-sorriso {
@@ -959,7 +944,7 @@
       }
 
       #lumen-root[data-sentimento="pensativo"] .eva-cabeca {
-        transform: rotate(7deg);
+        transform: translateZ(14px) rotate(7deg);
       }
 
       #lumen-root[data-sentimento="pensativo"] .eva-olho {
@@ -976,15 +961,18 @@
       }
 
       #lumen-root[data-sentimento="empatico"] .eva-olho {
-        height: 6px;
-        background: #67e8f9;
+        height: 5px;
+        background: #7dd3fc;
+        opacity: 0.88;
       }
 
       #lumen-root[data-sentimento="empatico"] .eva-sorriso {
-        width: 11px;
-        height: 5px;
-        border-bottom: 2px solid #a5f3fc;
-        opacity: 0.9;
+        width: 10px;
+        height: 4px;
+        border-bottom: none;
+        border-top: 2px solid #a5f3fc;
+        border-radius: 10px 10px 0 0;
+        opacity: 0.85;
       }
 
       #lumen-root[data-sentimento="discreto"] .eva-olho {
@@ -1005,12 +993,12 @@
 
       #lumen-root.falando .eva-braco.esq {
         transform-origin: top center;
-        animation: lumenGestoEsq 0.85s ease-in-out infinite alternate;
+        animation: lumenGestoEsq 0.72s ease-in-out infinite alternate;
       }
 
       #lumen-root.falando .eva-braco.dir {
         transform-origin: top center;
-        animation: lumenGestoDir 0.95s ease-in-out infinite alternate;
+        animation: lumenGestoDir 0.82s ease-in-out infinite alternate;
       }
 
       #lumen-root.dando-tchau .eva-braco.dir {
@@ -1024,18 +1012,18 @@
       }
 
       @keyframes lumenGestoEsq {
-        from { transform: rotate(10deg); }
-        to { transform: rotate(28deg) translateY(-2px); }
+        from { transform: translateZ(6px) rotate(10deg); }
+        to { transform: translateZ(14px) rotate(34deg) translateY(-3px); }
       }
 
       @keyframes lumenGestoDir {
-        from { transform: rotate(-10deg); }
-        to { transform: rotate(-26deg) translateY(-2px); }
+        from { transform: translateZ(6px) rotate(-10deg); }
+        to { transform: translateZ(14px) rotate(-32deg) translateY(-3px); }
       }
 
       @keyframes lumenTchauAceno {
-        from { transform: rotate(-115deg); }
-        to { transform: rotate(-155deg); }
+        from { transform: translateZ(12px) rotate(-115deg); }
+        to { transform: translateZ(12px) rotate(-155deg); }
       }
 
       .eva-corpo-linha {
@@ -1043,6 +1031,9 @@
         align-items: flex-start;
         gap: 4px;
         margin-top: 3px;
+        transform-style: preserve-3d;
+        transform: translateZ(6px);
+        transition: transform 0.22s ease;
       }
 
       .eva-braco {
@@ -1050,34 +1041,48 @@
         height: 28px;
         margin-top: 4px;
         border-radius: 999px;
-        background: linear-gradient(180deg, #ffffff, #cbd5e1);
-        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+        background: linear-gradient(135deg, #ffffff, #cbd5e1 65%, #94a3b8 100%);
+        box-shadow: 0 6px 12px rgba(0, 0, 0, 0.42);
         transform-origin: top center;
+        transform: translateZ(6px) rotate(0deg);
         transition: transform 0.2s ease;
       }
 
-      .eva-braco.esq { transform: rotate(11deg); }
-      .eva-braco.dir { transform: rotate(-11deg); }
+      .eva-braco.esq { transform: translateZ(6px) rotate(11deg); }
+      .eva-braco.dir { transform: translateZ(6px) rotate(-11deg); }
+
+      #lumen-root[data-sentimento="empatico"] .eva-braco.esq {
+        transform: translateZ(4px) translateY(3px) rotate(5deg);
+      }
+
+      #lumen-root[data-sentimento="empatico"] .eva-braco.dir {
+        transform: translateZ(4px) translateY(3px) rotate(-5deg);
+      }
 
       .eva-tronco {
-        width: 42px;
-        height: 48px;
-        background: radial-gradient(circle at 35% 22%, #ffffff 0%, #f1f5f9 62%, #cbd5e1 100%);
+        width: 44px;
+        height: 50px;
+        background:
+          radial-gradient(circle at 30% 18%, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 249, 0.94) 58%, rgba(148, 163, 184, 0.95) 100%);
         border-radius: 14px 14px 28px 28px;
-        border: 1px solid rgba(255, 255, 255, 0.9);
+        border: 1px solid rgba(255, 255, 255, 0.92);
         display: flex;
         align-items: center;
         justify-content: center;
-        box-shadow: inset 0 -5px 10px rgba(148, 163, 184, 0.35);
+        transform: translateZ(8px);
+        box-shadow:
+          inset 0 -6px 12px rgba(100, 116, 139, 0.42),
+          0 10px 18px rgba(0, 0, 0, 0.35);
       }
 
       .eva-anel {
-        width: 15px;
-        height: 15px;
+        width: 16px;
+        height: 16px;
         border-radius: 50%;
-        border: 2.2px solid #38bdf8;
-        background: rgba(56, 189, 248, 0.18);
-        box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+        border: 2.4px solid #38bdf8;
+        background: rgba(56, 189, 248, 0.2);
+        transform: translateZ(6px);
+        box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
         transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
       }
 
@@ -1094,7 +1099,6 @@
       }
 
       .eva-figura.eva-badge {
-        animation: none;
         width: 34px;
         height: 34px;
         border-radius: 50%;
@@ -1110,6 +1114,7 @@
         box-shadow: none;
         border: none;
         background: transparent;
+        transform: none;
       }
 
       .eva-figura.eva-badge .eva-visor {
@@ -1117,10 +1122,12 @@
         height: 14px;
         gap: 1px;
         border-radius: 8px;
+        transform: none;
       }
 
       .eva-figura.eva-badge .eva-olhos-linha {
         gap: 5px;
+        transform: none;
       }
 
       .eva-figura.eva-badge .eva-olho {
@@ -1131,15 +1138,11 @@
       .eva-figura.eva-badge .eva-sorriso {
         width: 7px;
         height: 2px;
+        transform: none;
       }
 
       .eva-figura.eva-badge .eva-corpo-linha {
         display: none;
-      }
-
-      @keyframes evaFlutuar {
-        0%, 100% { transform: translateY(0px); }
-        50% { transform: translateY(-6px); }
       }
 
       #lumen-balao-convite {
@@ -1304,14 +1307,14 @@
         </div>
       </div>
 
-      <div id="lumen-eva-mini" title="LÚMEN — Clique nele para acordar e conversar">
-        ${templateRoboEvaExpressivo(false)}
+      <div id="lumen-eva-mini" title="LÚMEN — Escuta sempre ativa">
+        ${templateRoboEva3D(false)}
       </div>
 
       <div id="lumen-card">
         <div class="lumen-topo">
           <div class="lumen-identidade">
-            ${templateRoboEvaExpressivo(true)}
+            ${templateRoboEva3D(true)}
             <div class="lumen-titulo">
               <strong>LÚMEN</strong>
               <span id="lumen-status-texto">Configuração</span>
@@ -1349,6 +1352,12 @@
       renderizarEtapaOuCard();
     });
 
+    document.addEventListener("pointerdown", () => {
+      if (state.escutaAtiva && !state.falando && !state.escutaRodandoAgora) {
+        iniciarEscutaContinua(true);
+      }
+    }, { passive: true });
+
     let adiado = false;
     try {
       adiado = localStorage.getItem(STORAGE_KEY_ADIADO) === "1";
@@ -1360,11 +1369,15 @@
     } else {
       state.etapaOnboarding = "concluido";
       state.minimizado = true;
-      state.despertouNaSessao = false;
       definirSentimento("calmo");
     }
 
+    state.escutaAtiva = true;
+    state.despertouNaSessao = true;
+
+    iniciarPiscarNatural();
     renderizarEtapaOuCard();
+    iniciarEscutaContinua(true);
   }
 
   function renderizarEtapaOuCard() {
@@ -1452,19 +1465,17 @@
     const statusEl = document.getElementById("lumen-status-texto");
     const miniEva = document.getElementById("lumen-eva-mini");
     const idade = calcularIdadeAtual();
-    const emEspera = !state.despertouNaSessao || !state.escutaAtiva;
+    const emEspera = !state.escutaAtiva;
 
-    let modo = "Em espera";
+    let modo = "Sempre ouvindo";
     if (state.statusMicDiagnostico) {
       modo = state.statusMicDiagnostico;
-    } else if (!emEspera) {
-      if (state.naoSeEnvolva) {
-        modo = "Discreto";
-      } else if (state.visaoAtiva) {
-        modo = state.escutaRodandoAgora ? "Ouvindo + Vendo" : "Mic reconectando + Vendo";
-      } else {
-        modo = state.escutaRodandoAgora ? "Ouvindo" : "Mic reconectando";
-      }
+    } else if (state.naoSeEnvolva) {
+      modo = "Discreto";
+    } else if (state.visaoAtiva) {
+      modo = state.escutaRodandoAgora ? "Ouvindo + Vendo" : "Mic reconectando + Vendo";
+    } else {
+      modo = state.escutaRodandoAgora ? "Ouvindo sempre" : "Mic reconectando";
     }
 
     if (root) {
@@ -1474,8 +1485,8 @@
       statusEl.textContent = `${modo} • ${state.perfil.nome} (${idade}a)`;
     }
     if (miniEva) {
-      miniEva.classList.toggle("ouvindo", !emEspera && !state.naoSeEnvolva && state.escutaRodandoAgora);
-      miniEva.classList.toggle("discreto", emEspera || state.naoSeEnvolva);
+      miniEva.classList.toggle("ouvindo", !state.naoSeEnvolva && state.escutaRodandoAgora);
+      miniEva.classList.toggle("discreto", state.naoSeEnvolva);
       miniEva.title = `LÚMEN (${modo})`;
     }
   }
@@ -1484,6 +1495,7 @@
     const sentimento = detectarSentimentoTexto(texto);
     if (sentimento === "feliz") {
       ativarExpressaoOlhosFelizes(3400);
+      dispararPuloEGiroFeliz(1250);
     } else {
       definirSentimento(sentimento);
     }
@@ -1492,10 +1504,7 @@
       acenarTchau(1800);
     }
 
-    if (state.despertouNaSessao && state.escutaAtiva && !state.caminhandoNaTela && state.perfil.configurado && state.etapaOnboarding === "concluido") {
-      iniciarCaminhadaConversa();
-    }
-
+    ativarMovimentoDuranteConversa(3600);
     pausarEscutaParaFala();
 
     const cfg = obterConfigVozEPostura();
@@ -1521,6 +1530,9 @@
       jaConcluiu = true;
       state.falando = false;
       pararModulacaoBoca();
+      if (!state.surpreso) {
+        pararMovimentoConversa();
+      }
       retomarEscutaAposFala();
       if (typeof aoTerminar === "function") {
         aoTerminar();
@@ -1590,7 +1602,6 @@
 
   function pausarEscutaParaFala() {
     clearTimeout(state.timerRestartEscuta);
-    if (!state.escutaAtiva) return;
     state.pausadoPorFala = true;
     if (state.recognition && state.escutaRodandoAgora) {
       try {
@@ -1600,13 +1611,14 @@
   }
 
   function retomarEscutaAposFala() {
-    if (!state.escutaAtiva || !state.despertouNaSessao) return;
+    state.escutaAtiva = true;
+    state.despertouNaSessao = true;
     state.pausadoPorFala = false;
     if (state.escutaRodandoAgora) {
       atualizarBadgePerfil();
       return;
     }
-    agendarReinicioEscuta(180);
+    agendarReinicioEscuta(160);
   }
 
   function alternarModoNaoSeEnvolva(ativar) {
@@ -1617,9 +1629,7 @@
     if (ativar) {
       falar("Entendido. Não vou entrar na conversa e deixo sugestões quando terminarem.");
     } else {
-      state.despertouNaSessao = true;
-      state.escutaAtiva = true;
-      iniciarEscutaContinua(true);
+      manterEscutaSempreAtiva();
       gerarSugestaoPosConversa();
     }
   }
@@ -1639,18 +1649,20 @@
   }
 
   async function processarFalaCapturada(frase) {
-    if (!state.despertouNaSessao || !state.escutaAtiva) return;
+    if (!state.escutaAtiva) return;
 
     const limpa = frase.trim();
     if (!limpa) return;
+
+    ativarMovimentoDuranteConversa(3600);
 
     const lower = limpa.toLowerCase();
     const chamouLumen = lower.includes("lúmen") || lower.includes("lumen");
 
     if (lower.includes("tchau") || lower.includes("até logo") || lower.includes("ate logo")) {
       acenarTchau(1900);
-      falar(`Tchau, ${state.perfil.nome}! Até a próxima.`, "pt", () => {
-        encerrarCaminhadaEMinimizar();
+      falar(`Tchau, ${state.perfil.nome}! Continuo ouvindo por aqui se precisar.`, "pt", () => {
+        manterEscutaSempreAtiva();
       });
       return;
     }
@@ -1667,6 +1679,7 @@
       atualizarBadgePerfil();
       if (ok) {
         ativarExpressaoOlhosFelizes(3000);
+        dispararPuloEGiroFeliz(1250);
         falar(`Câmera frontal ativada. Estou vendo você, ${state.perfil.nome}.`);
       }
       return;
@@ -1707,6 +1720,7 @@
 
     if (chamouLumen) {
       ativarExpressaoOlhosFelizes(3200);
+      dispararPuloEGiroFeliz(1150);
     }
 
     if (lower.includes("mapa") || lower.includes("rota para") || lower.includes("como chegar")) {
@@ -1738,6 +1752,7 @@
       if (campo && btnCriar) {
         campo.value = limpa.replace(/l[úu]men[,\s]*/gi, "");
         ativarExpressaoOlhosFelizes(3200);
+        dispararPuloEGiroFeliz(1250);
         falar("Enviando comando para o Núcleo IA.");
         btnCriar.click();
         return;
@@ -1750,7 +1765,7 @@
   async function responderComIA(mensagemUsuario, isSugestaoPosConversa) {
     const cfg = obterConfigVozEPostura();
     definirSentimento("pensativo");
-    iniciarCaminhadaConversa();
+    ativarMovimentoDuranteConversa(4500);
 
     const contextoVisual = state.visaoAtiva && state.ultimoHumorVisual
       ? `Percepção visual atual da câmera frontal: operador parece ${state.ultimoHumorVisual}. `
@@ -1777,12 +1792,12 @@ Mensagem: ${mensagemUsuario}`;
     }
   }
 
-  function agendarReinicioEscuta(delayMs = 220) {
+  function agendarReinicioEscuta(delayMs = 180) {
     clearTimeout(state.timerRestartEscuta);
-    if (!state.escutaAtiva || !state.despertouNaSessao || state.pausadoPorFala || state.falando) return;
+    if (!state.escutaAtiva || state.pausadoPorFala || state.falando) return;
 
     state.timerRestartEscuta = setTimeout(() => {
-      if (!state.escutaAtiva || !state.despertouNaSessao || state.pausadoPorFala || state.falando) return;
+      if (!state.escutaAtiva || state.pausadoPorFala || state.falando) return;
       if (state.escutaRodandoAgora) return;
 
       iniciarEscutaContinua(true);
@@ -1833,7 +1848,7 @@ Mensagem: ${mensagemUsuario}`;
     };
 
     rec.onresult = (event) => {
-      if (!state.despertouNaSessao || !state.escutaAtiva || state.falando) return;
+      if (!state.escutaAtiva || state.falando) return;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
         const transcricao = (res[0] && res[0].transcript ? res[0] : "").trim();
@@ -1868,8 +1883,6 @@ Mensagem: ${mensagemUsuario}`;
       const errCode = event && event.error ? event.error : "erro";
 
       if (errCode === "not-allowed" || errCode === "service-not-allowed") {
-        state.escutaAtiva = false;
-        state.despertouNaSessao = false;
         state.statusMicDiagnostico = "Mic bloqueado";
         atualizarBadgePerfil();
         if (!silenciosoSeBloqueado) {
@@ -1879,8 +1892,8 @@ Mensagem: ${mensagemUsuario}`;
       }
 
       if (errCode === "no-speech" || errCode === "aborted") {
-        if (state.escutaAtiva && state.despertouNaSessao && !state.pausadoPorFala) {
-          agendarReinicioEscuta(180);
+        if (state.escutaAtiva && !state.pausadoPorFala && !state.falando) {
+          agendarReinicioEscuta(160);
         }
         return;
       }
@@ -1888,15 +1901,15 @@ Mensagem: ${mensagemUsuario}`;
       state.statusMicDiagnostico = `Mic (${errCode})`;
       atualizarBadgePerfil();
 
-      if (state.escutaAtiva && state.despertouNaSessao && !state.pausadoPorFala) {
-        agendarReinicioEscuta(550);
+      if (state.escutaAtiva && !state.pausadoPorFala && !state.falando) {
+        agendarReinicioEscuta(500);
       }
     };
 
     rec.onend = () => {
       state.escutaRodandoAgora = false;
-      if (state.escutaAtiva && state.despertouNaSessao && !state.pausadoPorFala && !state.falando) {
-        agendarReinicioEscuta(180);
+      if (state.escutaAtiva && !state.pausadoPorFala && !state.falando) {
+        agendarReinicioEscuta(160);
       } else {
         atualizarBadgePerfil();
       }
@@ -1907,17 +1920,12 @@ Mensagem: ${mensagemUsuario}`;
       rec.start();
     } catch (_) {
       state.escutaRodandoAgora = false;
-      agendarReinicioEscuta(450);
+      agendarReinicioEscuta(420);
     }
   }
 
   function alternarEscutaContinua() {
-    if (state.escutaAtiva) {
-      encerrarCaminhadaEMinimizar();
-      return;
-    }
-
-    despertarRoboPorClique();
+    manterEscutaSempreAtiva();
   }
 
   if (document.readyState === "loading") {
