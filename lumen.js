@@ -7,6 +7,7 @@
   const state = {
     escutaAtiva: true,
     escutaRodandoAgora: false,
+    iniciandoReconhecimento: false,
     pausadoPorFala: false,
     naoSeEnvolva: false,
     falando: false,
@@ -23,6 +24,7 @@
     ultimoHumorVisual: null,
     sentimento: "calmo",
     statusMicDiagnostico: "",
+    ultimaTranscricaoVista: "",
     rotX: 0,
     rotY: 0,
     deslocX: 0,
@@ -45,6 +47,19 @@
     rascunhoPerfil: { nome: "", sexo: "masculino", anoNascimento: 1988 },
     perfil: carregarPerfil()
   };
+
+  function logMic(...args) {
+    try {
+      console.log("[LUMEN MIC]", ...args);
+    } catch (_) {}
+  }
+
+  function ehDispositivoTouch() {
+    return (
+      (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) ||
+      (window.matchMedia && window.matchMedia("(pointer: coarse)").matches)
+    );
+  }
 
   function carregarPerfil() {
     try {
@@ -457,7 +472,7 @@
     pararMovimentoConversa();
     definirSentimento("calmo");
     renderizarEtapaOuCard();
-    iniciarEscutaContinua(true);
+    solicitarPermissaoEIniciarMic(true);
   }
 
   function adiarConviteTemporariamente() {
@@ -471,10 +486,10 @@
     pararMovimentoConversa();
     definirSentimento("calmo");
     renderizarEtapaOuCard();
-    iniciarEscutaContinua(true);
+    solicitarPermissaoEIniciarMic(true);
   }
 
-  function despertarRoboPorClique() {
+  async function despertarRoboPorClique() {
     state.despertouNaSessao = true;
     state.escutaAtiva = true;
     state.pausadoPorFala = false;
@@ -485,6 +500,8 @@
     tocarSomSalto();
     acenarTchau(1700);
     ativarMovimentoDuranteConversa(4200);
+
+    await solicitarPermissaoEIniciarMic(false);
 
     const saudacao = obterSaudacaoPorHora();
     falar(`Oi, ${state.perfil.nome}! ${saudacao}! Em que posso ajudar, pode contar comigo.`, "pt", () => {
@@ -727,6 +744,16 @@
         flex-direction: column-reverse;
         align-items: flex-end;
         gap: 10px;
+      }
+
+      #lumen-root,
+      #lumen-eva-mini,
+      .lumen-btn,
+      .lumen-icon-btn {
+        touch-action: manipulation;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-tap-highlight-color: transparent;
       }
 
       .eva-cena-3d {
@@ -1288,6 +1315,44 @@
         font-size: 12px;
         outline: none;
       }
+
+      @media (max-width: 640px) {
+        #lumen-root {
+          right: 12px;
+          bottom: 12px;
+          gap: 8px;
+        }
+
+        .eva-cabeca {
+          width: 54px;
+          height: 41px;
+          border-radius: 27px 27px 20px 20px;
+        }
+
+        .eva-visor {
+          width: 40px;
+          height: 24px;
+          border-radius: 13px;
+        }
+
+        .eva-tronco {
+          width: 36px;
+          height: 40px;
+          border-radius: 12px 12px 22px 22px;
+        }
+
+        .eva-braco {
+          width: 6px;
+          height: 22px;
+        }
+
+        #lumen-card,
+        #lumen-balao-convite {
+          width: calc(100vw - 24px);
+          max-width: 340px;
+          padding: 12px;
+        }
+      }
     `;
     document.head.appendChild(style);
 
@@ -1353,8 +1418,8 @@
     });
 
     document.addEventListener("pointerdown", () => {
-      if (state.escutaAtiva && !state.falando && !state.escutaRodandoAgora) {
-        iniciarEscutaContinua(true);
+      if (state.escutaAtiva && !state.falando && !state.escutaRodandoAgora && !state.iniciandoReconhecimento) {
+        solicitarPermissaoEIniciarMic(true);
       }
     }, { passive: true });
 
@@ -1482,7 +1547,10 @@
       root.classList.toggle("em-espera", emEspera);
     }
     if (statusEl) {
-      statusEl.textContent = `${modo} • ${state.perfil.nome} (${idade}a)`;
+      const trechoCurto = state.ultimaTranscricaoVista
+        ? ` • "${state.ultimaTranscricaoVista.slice(-22)}"`
+        : "";
+      statusEl.textContent = `${modo} • ${state.perfil.nome} (${idade}a)${trechoCurto}`;
     }
     if (miniEva) {
       miniEva.classList.toggle("ouvindo", !state.naoSeEnvolva && state.escutaRodandoAgora);
@@ -1618,7 +1686,7 @@
       atualizarBadgePerfil();
       return;
     }
-    agendarReinicioEscuta(160);
+    agendarReinicioEscuta(220);
   }
 
   function alternarModoNaoSeEnvolva(ativar) {
@@ -1654,6 +1722,7 @@
     const limpa = frase.trim();
     if (!limpa) return;
 
+    logMic("Processando frase:", limpa);
     ativarMovimentoDuranteConversa(3600);
 
     const lower = limpa.toLowerCase();
@@ -1792,16 +1861,41 @@ Mensagem: ${mensagemUsuario}`;
     }
   }
 
-  function agendarReinicioEscuta(delayMs = 180) {
+  async function solicitarPermissaoEIniciarMic(silenciosoSeBloqueado = true) {
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        stream.getTracks().forEach((track) => track.stop());
+      }
+    } catch (err) {
+      logMic("getUserMedia aviso:", err && err.name ? err.name : err);
+      if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
+        state.statusMicDiagnostico = "Mic sem permissão";
+        atualizarBadgePerfil();
+        if (!silenciosoSeBloqueado) {
+          alert("Permita o acesso ao microfone no navegador para o Lúmen te ouvir.");
+        }
+        return false;
+      }
+    }
+    iniciarEscutaContinua(silenciosoSeBloqueado);
+    return true;
+  }
+
+  function agendarReinicioEscuta(delayMs = null) {
     clearTimeout(state.timerRestartEscuta);
     if (!state.escutaAtiva || state.pausadoPorFala || state.falando) return;
 
+    const espera = typeof delayMs === "number"
+      ? delayMs
+      : (ehDispositivoTouch() ? 650 : 260);
+
     state.timerRestartEscuta = setTimeout(() => {
       if (!state.escutaAtiva || state.pausadoPorFala || state.falando) return;
-      if (state.escutaRodandoAgora) return;
+      if (state.escutaRodandoAgora || state.iniciandoReconhecimento) return;
 
       iniciarEscutaContinua(true);
-    }, delayMs);
+    }, espera);
   }
 
   function iniciarEscutaContinua(silenciosoSeBloqueado = false) {
@@ -1810,13 +1904,19 @@ Mensagem: ${mensagemUsuario}`;
     if (!SpeechRecognition) {
       state.statusMicDiagnostico = "Sem suporte de voz";
       atualizarBadgePerfil();
+      logMic("SpeechRecognition indisponível neste navegador.");
       if (!silenciosoSeBloqueado) {
         falar("Seu navegador não suporta reconhecimento de voz.");
       }
       return;
     }
 
+    if (state.iniciandoReconhecimento || state.escutaRodandoAgora) {
+      return;
+    }
+
     clearTimeout(state.timerRestartEscuta);
+    state.iniciandoReconhecimento = true;
 
     if (state.recognition) {
       try {
@@ -1827,7 +1927,6 @@ Mensagem: ${mensagemUsuario}`;
         state.recognition.stop();
       } catch (_) {}
       state.recognition = null;
-      state.escutaRodandoAgora = false;
     }
 
     state.escutaAtiva = true;
@@ -1842,8 +1941,10 @@ Mensagem: ${mensagemUsuario}`;
     rec.maxAlternatives = 1;
 
     rec.onstart = () => {
+      state.iniciandoReconhecimento = false;
       state.escutaRodandoAgora = true;
       state.statusMicDiagnostico = "";
+      logMic("Microfone ligado e ouvindo.");
       atualizarBadgePerfil();
     };
 
@@ -1853,6 +1954,10 @@ Mensagem: ${mensagemUsuario}`;
         const res = event.results[i];
         const transcricao = (res[0] && res[0].transcript ? res[0] : "").trim();
         if (!transcricao) continue;
+
+        state.ultimaTranscricaoVista = transcricao;
+        atualizarBadgePerfil();
+        logMic("Ouviu:", transcricao, "final:", res.isFinal);
 
         reagirSurpresaAoOuvir(680);
 
@@ -1879,8 +1984,10 @@ Mensagem: ${mensagemUsuario}`;
     };
 
     rec.onerror = (event) => {
+      state.iniciandoReconhecimento = false;
       state.escutaRodandoAgora = false;
       const errCode = event && event.error ? event.error : "erro";
+      logMic("Erro no reconhecimento:", errCode);
 
       if (errCode === "not-allowed" || errCode === "service-not-allowed") {
         state.statusMicDiagnostico = "Mic bloqueado";
@@ -1893,7 +2000,7 @@ Mensagem: ${mensagemUsuario}`;
 
       if (errCode === "no-speech" || errCode === "aborted") {
         if (state.escutaAtiva && !state.pausadoPorFala && !state.falando) {
-          agendarReinicioEscuta(160);
+          agendarReinicioEscuta(ehDispositivoTouch() ? 650 : 260);
         }
         return;
       }
@@ -1902,14 +2009,16 @@ Mensagem: ${mensagemUsuario}`;
       atualizarBadgePerfil();
 
       if (state.escutaAtiva && !state.pausadoPorFala && !state.falando) {
-        agendarReinicioEscuta(500);
+        agendarReinicioEscuta(ehDispositivoTouch() ? 800 : 650);
       }
     };
 
     rec.onend = () => {
+      state.iniciandoReconhecimento = false;
       state.escutaRodandoAgora = false;
+      logMic("Reconhecimento encerrou; agendando reinício.");
       if (state.escutaAtiva && !state.pausadoPorFala && !state.falando) {
-        agendarReinicioEscuta(160);
+        agendarReinicioEscuta(ehDispositivoTouch() ? 650 : 260);
       } else {
         atualizarBadgePerfil();
       }
@@ -1918,9 +2027,11 @@ Mensagem: ${mensagemUsuario}`;
     state.recognition = rec;
     try {
       rec.start();
-    } catch (_) {
+    } catch (e) {
+      state.iniciandoReconhecimento = false;
       state.escutaRodandoAgora = false;
-      agendarReinicioEscuta(420);
+      logMic("Falha ao chamar rec.start():", e && e.message ? e.message : e);
+      agendarReinicioEscuta(500);
     }
   }
 
