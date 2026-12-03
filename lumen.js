@@ -453,9 +453,9 @@
 
   function salvarPerfilCompleto(dados) {
     state.perfil = {
-      nome: (dados.nome || "Operador").trim() || "Operador",
-      sexo: dados.sexo === "feminino" ? "feminino" : "masculino",
-      anoNascimento: Number(dados.anoNascimento) || 1988,
+      nome: String(dados && dados.nome ? dados.nome : "Operador").trim() || "Operador",
+      sexo: dados && dados.sexo === "feminino" ? "feminino" : "masculino",
+      anoNascimento: Number(dados && dados.anoNascimento) || 1988,
       configurado: true
     };
     try {
@@ -652,7 +652,7 @@
   }
 
   function detectarSentimentoTexto(texto) {
-    const t = (texto || "").toLowerCase();
+    const t = String(texto || "").toLowerCase();
     if (state.naoSeEnvolva) return "discreto";
     if (/\b(parabéns|parabens|ótimo|otimo|legal|incrível|incrivel|feliz|alegria|boa|sucesso|adorei|tchau|até logo|ate logo|bom dia|boa tarde|boa noite|boa madrugada|pode contar comigo|em que posso ajudar)\b/.test(t)) {
       return "feliz";
@@ -1548,7 +1548,7 @@
     }
     if (statusEl) {
       const trechoCurto = state.ultimaTranscricaoVista
-        ? ` • "${state.ultimaTranscricaoVista.slice(-22)}"`
+        ? ` • "${String(state.ultimaTranscricaoVista).slice(-22)}"`
         : "";
       statusEl.textContent = `${modo} • ${state.perfil.nome} (${idade}a)${trechoCurto}`;
     }
@@ -1719,7 +1719,7 @@
   async function processarFalaCapturada(frase) {
     if (!state.escutaAtiva) return;
 
-    const limpa = frase.trim();
+    const limpa = String(frase || "").trim();
     if (!limpa) return;
 
     logMic("Processando frase:", limpa);
@@ -1783,7 +1783,7 @@
     const pedidoDiretoParaDizer = limpa.match(/(?:l[úu]men[,\s]+)?(?:diga|fale|repita|fala)\s+(.+)/i);
     if (pedidoDiretoParaDizer && pedidoDiretoParaDizer[1]) {
       ativarExpressaoOlhosFelizes(3200);
-      falar(pedidoDiretoParaDizer[1].trim());
+      falar(String(pedidoDiretoParaDizer[1]).trim());
       return;
     }
 
@@ -1853,7 +1853,8 @@ Mensagem: ${mensagemUsuario}`;
         body: JSON.stringify({ prompt: instrucao, mode: "free" })
       });
       const dados = await resp.json();
-      const texto = (dados.reply || dados.text || dados.code || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      const bruto = dados && (dados.reply || dados.text || dados.code);
+      const texto = String(bruto || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
       falar(texto ? texto.slice(0, 380) : "Não recebi resposta do servidor agora.");
     } catch (_) {
       definirSentimento("empatico");
@@ -1950,14 +1951,22 @@ Mensagem: ${mensagemUsuario}`;
 
     rec.onresult = (event) => {
       if (!state.escutaAtiva || state.falando) return;
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        const transcricao = (res[0] && res[0].transcript ? res[0] : "").trim();
+      const results = event && event.results;
+      if (!results) return;
+
+      const startIdx = typeof event.resultIndex === "number" ? event.resultIndex : 0;
+      for (let i = startIdx; i < results.length; i++) {
+        const res = results[i];
+        const alternativa = res && res[0] ? res[0] : null;
+        const bruto = alternativa && alternativa.transcript !== undefined && alternativa.transcript !== null
+          ? alternativa.transcript
+          : "";
+        const transcricao = String(typeof bruto === "string" ? bruto : "").trim();
         if (!transcricao) continue;
 
         state.ultimaTranscricaoVista = transcricao;
         atualizarBadgePerfil();
-        logMic("Ouviu:", transcricao, "final:", res.isFinal);
+        logMic("Ouviu:", transcricao, "final:", Boolean(res && res.isFinal));
 
         reagirSurpresaAoOuvir(680);
 
@@ -1973,7 +1982,7 @@ Mensagem: ${mensagemUsuario}`;
           continue;
         }
 
-        if (res.isFinal && transcricao !== state.ultimaFraseAcionada) {
+        if (res && res.isFinal && transcricao !== state.ultimaFraseAcionada) {
           state.ultimaFraseAcionada = transcricao;
           processarFalaCapturada(transcricao);
           setTimeout(() => {
@@ -1986,7 +1995,7 @@ Mensagem: ${mensagemUsuario}`;
     rec.onerror = (event) => {
       state.iniciandoReconhecimento = false;
       state.escutaRodandoAgora = false;
-      const errCode = event && event.error ? event.error : "erro";
+      const errCode = event && event.error ? String(event.error) : "erro";
       logMic("Erro no reconhecimento:", errCode);
 
       if (errCode === "not-allowed" || errCode === "service-not-allowed") {
