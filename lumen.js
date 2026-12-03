@@ -142,8 +142,8 @@
     root.classList.add("em-conversa-3d");
 
     const angle = Math.random() * Math.PI * 2;
-    state.rotY = Math.sin(angle) * 14;
-    state.rotX = state.sentimento === "empatico" ? -12 : Math.cos(angle) * 7;
+    state.rotY = Math.sin(angle) * 18;
+    state.rotX = state.sentimento === "empatico" ? -14 : Math.cos(angle) * 9;
     state.deslocX = Math.cos(angle) * 6;
     state.deslocY = state.sentimento === "empatico" ? 5 : Math.sin(angle) * 4;
     aplicarTransform3D(state.rotX, state.rotY, state.deslocX, state.deslocY);
@@ -159,8 +159,8 @@
   function pararMovimentoConversa() {
     clearTimeout(state.timerPosturaConversa);
     state.conversandoAtivo = false;
-    state.rotX = state.sentimento === "empatico" ? -10 : 0;
-    state.rotY = 0;
+    state.rotX = state.sentimento === "empatico" ? -12 : 4;
+    state.rotY = -6;
     state.deslocX = 0;
     state.deslocY = state.sentimento === "empatico" ? 5 : 0;
     const root = document.getElementById("lumen-root");
@@ -210,7 +210,7 @@
       boca.style.background = "rgba(34, 211, 238, 0.42)";
       boca.style.borderRadius = "50%";
       boca.style.opacity = "1";
-      boca.style.transform = "translateZ(8px) scale(1.12)";
+      boca.style.transform = "translateZ(12px) scale(1.12)";
     }
 
     clearTimeout(state.timerSurpresa);
@@ -245,7 +245,7 @@
     }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      falar("Seu navegador não suporta acesso à câmera frontal.");
+      falar("O seu navegador não suporta acesso à câmara frontal.");
       return false;
     }
 
@@ -279,9 +279,9 @@
     } catch (err) {
       state.visaoAtiva = false;
       if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
-        falar("A permissão da câmera frontal foi bloqueada no navegador.");
+        falar("A permissão da câmara frontal foi bloqueada no navegador.");
       } else {
-        falar("Não consegui acessar a câmera frontal agora.");
+        falar("Não consegui aceder à câmara frontal agora.");
       }
       return false;
     }
@@ -374,7 +374,7 @@
       boca.style.borderLeft = "none";
       boca.style.borderRight = "none";
       boca.style.borderBottom = "2px solid rgba(103, 232, 249, 0.9)";
-      boca.style.transform = "translateZ(6px) scaleY(1)";
+      boca.style.transform = "translateZ(10px) scaleY(1)";
       return;
     }
 
@@ -386,7 +386,7 @@
     boca.style.background = a > 0.45 ? "rgba(34, 211, 238, 0.36)" : "rgba(34, 211, 238, 0.16)";
     boca.style.borderRadius = a > 0.6 ? "7px 7px 11px 11px" : "999px";
     boca.style.opacity = "1";
-    boca.style.transform = `translateZ(7px) scaleY(${(0.85 + a * 0.35).toFixed(2)})`;
+    boca.style.transform = `translateZ(11px) scaleY(${(0.85 + a * 0.35).toFixed(2)})`;
   }
 
   function iniciarModulacaoBoca(textoRef = "", rateRef = 1) {
@@ -410,8 +410,8 @@
       const abertura = Math.max(0.08, Math.min(1, base + variacao + enfaseExtra));
       aplicarAberturaBoca(abertura, state.sentimento === "feliz");
       if (state.conversandoAtivo && !root.classList.contains("pular-girar-3d")) {
-        state.rotY = Math.sin(passo * 0.75) * 14;
-        state.rotX = state.sentimento === "empatico" ? -12 : Math.cos(passo * 0.55) * 6;
+        state.rotY = Math.sin(passo * 0.75) * 18;
+        state.rotX = state.sentimento === "empatico" ? -14 : Math.cos(passo * 0.55) * 8;
         aplicarTransform3D(state.rotX, state.rotY, state.deslocX, state.deslocY);
       }
       passo += 1;
@@ -757,12 +757,12 @@
       }
 
       .eva-cena-3d {
-        perspective: 760px;
+        perspective: 620px;
         transform-style: preserve-3d;
       }
 
       .eva-cena-3d.cena-badge {
-        perspective: 360px;
+        perspective: 340px;
       }
 
       #lumen-eva-mini {
@@ -772,11 +772,11 @@
         cursor: pointer;
         user-select: none;
         transition: transform 0.2s cubic-bezier(0.22, 1.35, 0.36, 1), opacity 0.2s ease;
-        filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.75));
+        filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.85));
       }
 
       #lumen-eva-mini:hover {
-        transform: translateY(-3px) scale(1.04);
+        transform: translateY(-4px) scale(1.05);
       }
 
       #lumen-eva-mini.visivel {
@@ -793,7 +793,8 @@
         flex-direction: column;
         align-items: center;
         transform-style: preserve-3d;
-        transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+        transform: rotateX(4deg) rotateY(-6deg);
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       #lumen-root.pular-girar-3d #lumen-eva-mini .eva-figura {
@@ -802,47 +803,64 @@
 
       @keyframes lumenPularEGirar3D {
         0% {
-          transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg);
+          transform: translate3d(0, 0, 0) rotateX(4deg) rotateY(-6deg);
         }
         35% {
-          transform: translate3d(0, -24px, 18px) rotateX(12deg) rotateY(150deg);
+          transform: translate3d(0, -24px, 22px) rotateX(14deg) rotateY(160deg);
         }
         75% {
-          transform: translate3d(0, -10px, 8px) rotateX(-6deg) rotateY(320deg);
+          transform: translate3d(0, -10px, 10px) rotateX(-6deg) rotateY(330deg);
         }
         100% {
-          transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(360deg);
+          transform: translate3d(0, 0, 0) rotateX(4deg) rotateY(354deg);
         }
       }
 
+      /* Cabeca 3D com volume lateral, topo iluminado e base sombreada */
       .eva-cabeca {
-        width: 66px;
-        height: 50px;
+        position: relative;
+        width: 68px;
+        height: 52px;
         background:
-          radial-gradient(circle at 28% 20%, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 249, 0.95) 52%, rgba(148, 163, 184, 0.95) 100%);
-        border-radius: 33px 33px 24px 24px;
-        border: 1px solid rgba(255, 255, 255, 0.95);
+          linear-gradient(145deg, #ffffff 0%, #f1f5f9 46%, #cbd5e1 82%, #94a3b8 100%);
+        border-radius: 34px 34px 25px 25px;
+        border: 1.5px solid rgba(255, 255, 255, 0.98);
         display: flex;
         align-items: center;
         justify-content: center;
-        transform: translateZ(14px);
+        transform: translateZ(18px);
         box-shadow:
-          inset 0 -6px 12px rgba(100, 116, 139, 0.42),
-          inset 2px 3px 8px rgba(255, 255, 255, 0.95),
-          0 10px 18px rgba(0, 0, 0, 0.35);
-        transition: transform 0.2s ease;
+          4px 6px 0 rgba(100, 116, 139, 0.72),
+          7px 10px 14px rgba(2, 6, 23, 0.65),
+          inset 3px 4px 8px rgba(255, 255, 255, 1),
+          inset -4px -6px 12px rgba(71, 85, 105, 0.55);
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+      }
+
+      /* Brilho especular superior na cabeca 3D */
+      .eva-cabeca::before {
+        content: "";
+        position: absolute;
+        top: 4px;
+        left: 12px;
+        width: 26px;
+        height: 9px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.1));
+        transform: rotate(-10deg) translateZ(4px);
+        pointer-events: none;
       }
 
       #lumen-root[data-sentimento="empatico"] .eva-cabeca {
-        transform: translateZ(10px) translateY(5px) rotateX(-16deg) rotateZ(-4deg);
+        transform: translateZ(14px) translateY(5px) rotateX(-16deg) rotateZ(-4deg);
       }
 
       #lumen-root[data-sentimento="empatico"] .eva-corpo-linha {
-        transform: translateZ(4px) translateY(4px) rotateX(-10deg);
+        transform: translateZ(8px) translateY(4px) rotateX(-10deg);
       }
 
       #lumen-root.surpresa-ouvindo .eva-cabeca {
-        transform: translateZ(20px) translateY(-4px) scale(1.06);
+        transform: translateZ(24px) translateY(-4px) scale(1.06);
       }
 
       #lumen-root.surpresa-ouvindo .eva-olho {
@@ -851,32 +869,49 @@
         border-radius: 50%;
         background: #a5f3fc;
         box-shadow: 0 0 14px #67e8f9, 0 0 26px rgba(165, 243, 252, 0.95);
-        transform: translateZ(6px) scale(1.18);
+        transform: translateZ(8px) scale(1.18);
       }
 
       #lumen-root.surpresa-ouvindo .eva-braco.esq {
-        transform: translateZ(10px) rotate(24deg) translateY(-2px);
+        transform: translateZ(14px) rotate(24deg) translateY(-2px);
       }
 
       #lumen-root.surpresa-ouvindo .eva-braco.dir {
-        transform: translateZ(10px) rotate(-24deg) translateY(-2px);
+        transform: translateZ(14px) rotate(-24deg) translateY(-2px);
       }
 
+      /* Visor curvo recuado/projetado em 3D */
       .eva-visor {
-        width: 50px;
-        height: 30px;
-        background: linear-gradient(165deg, #0b192c 0%, #050b14 65%, #020617 100%);
+        position: relative;
+        width: 52px;
+        height: 31px;
+        background:
+          radial-gradient(circle at 30% 20%, #162a45 0%, #071120 62%, #020617 100%);
         border-radius: 16px;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 3px;
-        border: 1px solid rgba(125, 211, 252, 0.55);
-        transform: translateZ(6px);
+        border: 1.5px solid rgba(125, 211, 252, 0.72);
+        transform: translateZ(8px);
         box-shadow:
-          inset 0 2px 8px rgba(0, 0, 0, 0.9),
-          0 2px 6px rgba(15, 23, 42, 0.5);
+          inset 0 4px 10px rgba(0, 0, 0, 0.95),
+          inset 0 -2px 5px rgba(56, 189, 248, 0.25),
+          2px 3px 6px rgba(0, 0, 0, 0.55);
+      }
+
+      /* Reflexo de vidro no visor */
+      .eva-visor::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 6px;
+        right: 6px;
+        height: 8px;
+        border-radius: 12px 12px 4px 4px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0));
+        pointer-events: none;
       }
 
       .eva-olhos-linha {
@@ -884,7 +919,7 @@
         align-items: center;
         justify-content: center;
         gap: 9px;
-        transform: translateZ(4px);
+        transform: translateZ(6px);
       }
 
       .eva-olho {
@@ -892,7 +927,7 @@
         height: 7px;
         border-radius: 999px;
         background: #22d3ee;
-        box-shadow: 0 0 10px #22d3ee, 0 0 18px rgba(34, 211, 238, 0.75);
+        box-shadow: 0 0 10px #22d3ee, 0 0 18px rgba(34, 211, 238, 0.85);
         transition: all 0.14s ease;
       }
 
@@ -905,10 +940,10 @@
       .eva-sorriso {
         width: 12px;
         height: 4px;
-        border-bottom: 2px solid rgba(103, 232, 249, 0.85);
+        border-bottom: 2px solid rgba(103, 232, 249, 0.9);
         border-radius: 0 0 10px 10px;
-        opacity: 0.75;
-        transform: translateZ(4px);
+        opacity: 0.8;
+        transform: translateZ(6px);
         transition: width 0.08s ease, height 0.08s ease, border-radius 0.08s ease, background 0.08s ease, transform 0.08s ease;
       }
 
@@ -959,7 +994,7 @@
       }
 
       #lumen-root[data-sentimento="curioso"] .eva-cabeca {
-        transform: translateZ(14px) rotate(-6deg);
+        transform: translateZ(18px) rotate(-6deg);
       }
 
       #lumen-root[data-sentimento="curioso"] .eva-sorriso {
@@ -971,7 +1006,7 @@
       }
 
       #lumen-root[data-sentimento="pensativo"] .eva-cabeca {
-        transform: translateZ(14px) rotate(7deg);
+        transform: translateZ(18px) rotate(7deg);
       }
 
       #lumen-root[data-sentimento="pensativo"] .eva-olho {
@@ -1039,77 +1074,90 @@
       }
 
       @keyframes lumenGestoEsq {
-        from { transform: translateZ(6px) rotate(10deg); }
-        to { transform: translateZ(14px) rotate(34deg) translateY(-3px); }
+        from { transform: translateZ(10px) rotate(10deg); }
+        to { transform: translateZ(18px) rotate(34deg) translateY(-3px); }
       }
 
       @keyframes lumenGestoDir {
-        from { transform: translateZ(6px) rotate(-10deg); }
-        to { transform: translateZ(14px) rotate(-32deg) translateY(-3px); }
+        from { transform: translateZ(10px) rotate(-10deg); }
+        to { transform: translateZ(18px) rotate(-32deg) translateY(-3px); }
       }
 
       @keyframes lumenTchauAceno {
-        from { transform: translateZ(12px) rotate(-115deg); }
-        to { transform: translateZ(12px) rotate(-155deg); }
+        from { transform: translateZ(16px) rotate(-115deg); }
+        to { transform: translateZ(16px) rotate(-155deg); }
       }
 
       .eva-corpo-linha {
         display: flex;
         align-items: flex-start;
-        gap: 4px;
-        margin-top: 3px;
+        gap: 5px;
+        margin-top: 4px;
         transform-style: preserve-3d;
-        transform: translateZ(6px);
+        transform: translateZ(10px);
         transition: transform 0.22s ease;
       }
 
+      /* Bracos cilindricos com relevo 3D */
       .eva-braco {
-        width: 7px;
-        height: 28px;
+        width: 8px;
+        height: 29px;
         margin-top: 4px;
         border-radius: 999px;
-        background: linear-gradient(135deg, #ffffff, #cbd5e1 65%, #94a3b8 100%);
-        box-shadow: 0 6px 12px rgba(0, 0, 0, 0.42);
+        background:
+          linear-gradient(90deg, #ffffff 0%, #e2e8f0 48%, #94a3b8 85%, #64748b 100%);
+        border: 1px solid rgba(255, 255, 255, 0.85);
+        box-shadow:
+          3px 5px 0 rgba(71, 85, 105, 0.65),
+          5px 8px 12px rgba(0, 0, 0, 0.55),
+          inset 1px 2px 3px rgba(255, 255, 255, 0.95);
         transform-origin: top center;
-        transform: translateZ(6px) rotate(0deg);
+        transform: translateZ(10px) rotate(0deg);
         transition: transform 0.2s ease;
       }
 
-      .eva-braco.esq { transform: translateZ(6px) rotate(11deg); }
-      .eva-braco.dir { transform: translateZ(6px) rotate(-11deg); }
+      .eva-braco.esq { transform: translateZ(10px) rotate(12deg); }
+      .eva-braco.dir { transform: translateZ(10px) rotate(-12deg); }
 
       #lumen-root[data-sentimento="empatico"] .eva-braco.esq {
-        transform: translateZ(4px) translateY(3px) rotate(5deg);
+        transform: translateZ(8px) translateY(3px) rotate(5deg);
       }
 
       #lumen-root[data-sentimento="empatico"] .eva-braco.dir {
-        transform: translateZ(4px) translateY(3px) rotate(-5deg);
+        transform: translateZ(8px) translateY(3px) rotate(-5deg);
       }
 
+      /* Tronco 3D com volume lateral e anel embutido */
       .eva-tronco {
-        width: 44px;
-        height: 50px;
+        position: relative;
+        width: 46px;
+        height: 52px;
         background:
-          radial-gradient(circle at 30% 18%, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 249, 0.94) 58%, rgba(148, 163, 184, 0.95) 100%);
-        border-radius: 14px 14px 28px 28px;
-        border: 1px solid rgba(255, 255, 255, 0.92);
+          linear-gradient(145deg, #ffffff 0%, #f1f5f9 48%, #cbd5e1 82%, #94a3b8 100%);
+        border-radius: 15px 15px 29px 29px;
+        border: 1.5px solid rgba(255, 255, 255, 0.95);
         display: flex;
         align-items: center;
         justify-content: center;
-        transform: translateZ(8px);
+        transform: translateZ(12px);
         box-shadow:
-          inset 0 -6px 12px rgba(100, 116, 139, 0.42),
-          0 10px 18px rgba(0, 0, 0, 0.35);
+          4px 6px 0 rgba(100, 116, 139, 0.72),
+          7px 11px 16px rgba(2, 6, 23, 0.68),
+          inset 3px 3px 7px rgba(255, 255, 255, 1),
+          inset -4px -6px 12px rgba(71, 85, 105, 0.55);
       }
 
       .eva-anel {
-        width: 16px;
-        height: 16px;
+        width: 17px;
+        height: 17px;
         border-radius: 50%;
-        border: 2.4px solid #38bdf8;
-        background: rgba(56, 189, 248, 0.2);
-        transform: translateZ(6px);
-        box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+        border: 2.8px solid #38bdf8;
+        background: radial-gradient(circle at 35% 30%, rgba(125, 211, 252, 0.45), rgba(14, 165, 233, 0.14));
+        transform: translateZ(8px);
+        box-shadow:
+          0 0 12px rgba(56, 189, 248, 0.75),
+          inset 0 2px 4px rgba(0, 0, 0, 0.45),
+          1px 2px 3px rgba(0, 0, 0, 0.4);
         transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
       }
 
@@ -1132,6 +1180,7 @@
         background: radial-gradient(circle at 35% 30%, #ffffff, #cbd5e1);
         border: 2px solid #7dd3fc;
         justify-content: center;
+        box-shadow: 2px 3px 6px rgba(0, 0, 0, 0.55);
       }
 
       .eva-figura.eva-badge .eva-cabeca {
@@ -1142,6 +1191,11 @@
         border: none;
         background: transparent;
         transform: none;
+      }
+
+      .eva-figura.eva-badge .eva-cabeca::before,
+      .eva-figura.eva-badge .eva-visor::after {
+        display: none;
       }
 
       .eva-figura.eva-badge .eva-visor {
@@ -1324,26 +1378,32 @@
         }
 
         .eva-cabeca {
-          width: 54px;
-          height: 41px;
-          border-radius: 27px 27px 20px 20px;
+          width: 56px;
+          height: 43px;
+          border-radius: 28px 28px 21px 21px;
+        }
+
+        .eva-cabeca::before {
+          width: 20px;
+          height: 7px;
+          left: 10px;
         }
 
         .eva-visor {
-          width: 40px;
-          height: 24px;
+          width: 42px;
+          height: 25px;
           border-radius: 13px;
         }
 
         .eva-tronco {
-          width: 36px;
-          height: 40px;
-          border-radius: 12px 12px 22px 22px;
+          width: 38px;
+          height: 42px;
+          border-radius: 13px 13px 23px 23px;
         }
 
         .eva-braco {
           width: 6px;
-          height: 22px;
+          height: 23px;
         }
 
         #lumen-card,
@@ -1364,7 +1424,7 @@
       <div id="lumen-balao-convite">
         <div class="lumen-balao-titulo">✨ LÚMEN — Seu Amigo Assistente Pessoal</div>
         <div class="lumen-balao-texto">
-          Quer configurar seu amigo assistente pessoal agora? Salvarei seu perfil neste navegador para adequar voz e respostas ao seu sexo e idade.
+          Quer configurar o seu amigo assistente pessoal agora? Guardarei o seu perfil neste navegador para adequar voz e respostas ao seu sexo e idade.
         </div>
         <div class="lumen-balao-botoes">
           <button id="lumen-btn-sim-config" class="lumen-btn ativo" type="button">Sim, configurar</button>
@@ -1391,7 +1451,7 @@
         </div>
 
         <div id="lumen-fala" class="lumen-fala-box">
-          Configure seu perfil de sexo e idade.
+          Configure o seu perfil de sexo e idade.
         </div>
 
         <div id="lumen-step-container"></div>
@@ -1399,6 +1459,21 @@
     `;
 
     document.body.appendChild(root);
+
+    const miniEvaEl = document.getElementById("lumen-eva-mini");
+    miniEvaEl.addEventListener("pointermove", (e) => {
+      if (state.falando || state.surpreso) return;
+      const rect = miniEvaEl.getBoundingClientRect();
+      const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+      const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+      aplicarTransform3D(-ny * 14, nx * 20, nx * 3, ny * 2);
+    });
+
+    miniEvaEl.addEventListener("pointerleave", () => {
+      if (!state.falando && !state.surpreso && !state.conversandoAtivo) {
+        pararMovimentoConversa();
+      }
+    });
 
     document.getElementById("lumen-btn-sim-config").addEventListener("click", () => {
       definirSentimento("curioso");
@@ -1409,7 +1484,7 @@
 
     document.getElementById("lumen-btn-depois-config").addEventListener("click", adiarConviteTemporariamente);
 
-    document.getElementById("lumen-eva-mini").addEventListener("click", despertarRoboPorClique);
+    miniEvaEl.addEventListener("click", despertarRoboPorClique);
 
     document.getElementById("lumen-btn-fechar-config").addEventListener("click", () => {
       state.etapaOnboarding = "concluido";
@@ -1506,11 +1581,11 @@
 
     if (state.etapaOnboarding === "idade") {
       const idadeAtualSugerida = calcularIdadeAtual();
-      if (falaBox) falaBox.textContent = "Passo 2 de 2: Qual é a sua idade? Ao salvar, o painel não reaparece ao acordar.";
+      if (falaBox) falaBox.textContent = "Passo 2 de 2: Qual é a sua idade? Ao guardar, o painel não reaparece ao acordar.";
       stepBox.innerHTML = `
         <div class="lumen-step-box">
           <input id="lumen-draft-idade" type="number" min="3" max="110" placeholder="Idade atual" value="${idadeAtualSugerida}" />
-          <button id="lumen-concluir-perfil" class="lumen-btn ativo" type="button">Salvar e Concluir</button>
+          <button id="lumen-concluir-perfil" class="lumen-btn ativo" type="button">Guardar e Concluir</button>
         </div>
       `;
       document.getElementById("lumen-concluir-perfil").addEventListener("click", () => {
@@ -1739,7 +1814,7 @@
     if (chamouLumen && (lower.includes("desliga a câmera") || lower.includes("desliga a camera") || lower.includes("fecha a câmera") || lower.includes("fecha a camera"))) {
       pararVisaoCameraFrontal();
       atualizarBadgePerfil();
-      falar("Câmera frontal desligada.");
+      falar("Câmara frontal desligada.");
       return;
     }
 
@@ -1749,7 +1824,7 @@
       if (ok) {
         ativarExpressaoOlhosFelizes(3000);
         dispararPuloEGiroFeliz(1250);
-        falar(`Câmera frontal ativada. Estou vendo você, ${state.perfil.nome}.`);
+        falar(`Câmara frontal ativada. Estou a ver-te, ${state.perfil.nome}.`);
       }
       return;
     }
@@ -1797,10 +1872,10 @@
       definirSentimento("curioso");
       if (destino) {
         window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destino)}`, "_blank");
-        falar(`Abrindo o mapa para ${destino}.`);
+        falar(`A abrir o mapa para ${destino}.`);
       } else {
         window.open("https://www.google.com/maps", "_blank");
-        falar("Abrindo o Google Maps.");
+        falar("A abrir o Google Maps.");
       }
       return;
     }
@@ -1810,7 +1885,7 @@
       definirSentimento("curioso");
       if (termo) {
         window.open(`https://www.google.com/search?q=${encodeURIComponent(termo)}`, "_blank");
-        falar(`Pesquisando ${termo}.`);
+        falar(`A pesquisar ${termo}.`);
       }
       return;
     }
@@ -1822,7 +1897,7 @@
         campo.value = limpa.replace(/l[úu]men[,\s]*/gi, "");
         ativarExpressaoOlhosFelizes(3200);
         dispararPuloEGiroFeliz(1250);
-        falar("Enviando comando para o Núcleo IA.");
+        falar("A enviar comando para o Núcleo IA.");
         btnCriar.click();
         return;
       }
@@ -1837,7 +1912,7 @@
     ativarMovimentoDuranteConversa(4500);
 
     const contextoVisual = state.visaoAtiva && state.ultimoHumorVisual
-      ? `Percepção visual atual da câmera frontal: operador parece ${state.ultimoHumorVisual}. `
+      ? `Percepção visual atual da câmara frontal: operador parece ${state.ultimoHumorVisual}. `
       : "";
 
     const instrucao = `Você é LÚMEN, assistente virtual do Núcleo IA.
@@ -1907,7 +1982,7 @@ Mensagem: ${mensagemUsuario}`;
       atualizarBadgePerfil();
       logMic("SpeechRecognition indisponível neste navegador.");
       if (!silenciosoSeBloqueado) {
-        falar("Seu navegador não suporta reconhecimento de voz.");
+        falar("O seu navegador não suporta reconhecimento de voz.");
       }
       return;
     }
